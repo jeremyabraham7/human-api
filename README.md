@@ -93,13 +93,19 @@ commitment is held. Supplying `decline_is_a_valid_response` and
 | Request | Observed decline rate |
 |---|---|
 | No affordances | 0.000 |
-| `decline_is_a_valid_response` only | 0.429 |
-| `alternatives_offered` only | 0.337 |
-| Both | 0.787 |
+| `decline_is_a_valid_response` only | ~0.44 |
+| `alternatives_offered` only | ~0.35 |
+| Both | ~0.79 |
 
-The zero in the first row is exact rather than rounded. A caller who never
-makes room for a decline will never receive one, and will conclude that the
-subject agrees with them about everything.
+The three approximate figures vary by a few points with the sample of requests
+used, and we have rounded them to reflect that. We would rather report them
+loosely than imply a precision the measurement does not have.
+
+The zero is not an approximation. It is exact, and it is exact for a reason: a
+decline costs the subject something, and with no affordances offered that cost
+stays above every attainable cost of complying. A caller who never makes room
+for a decline will never receive one, and will conclude from a long run of
+agreement that the subject agrees with them.
 
 A `422` from this endpoint is the best available outcome. It is a valid
 terminal response and it carries more information than the `200`.

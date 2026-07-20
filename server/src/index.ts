@@ -17,8 +17,23 @@ import {
 
 const app = new Hono();
 
-/** Seeded so the quick-start in the README works against a fresh server. */
-create("hum_01", Date.now());
+/**
+ * Seeded subjects, covering the three states a caller reaches first.
+ *
+ * hum_01 has been online long enough to be useful. Most integrations are
+ * written against a subject in this state and then deployed against the
+ * other two.
+ */
+const HOUR = 60 * 60 * 1000;
+
+/** Warm. Answers normally until its window is spent. */
+create("hum_01", Date.now() - 2 * HOUR);
+
+/** Online, not yet warm. Returns 425 for the first 45 minutes. */
+create("hum_02", Date.now());
+
+/** Offline for the scheduled recharge window. Returns 503. */
+create("hum_03", Date.now()).onlineSince = null;
 
 function fail(c: any, type: string, headers: Record<string, string> = {}) {
   const { code } = lookup(type);
@@ -219,7 +234,9 @@ if (process.env.NODE_ENV !== "test") {
   const port = Number(process.env.PORT ?? 8080);
   serve({ fetch: app.fetch, port });
   console.log(`Human API listening on :${port}`);
-  console.log(`Subject hum_01 is online and will be warm in ${WARMUP_MS / 60000} minutes.`);
+  console.log(`  hum_01  warm, ${ATTENTION_BUDGET} requests in the window`);
+  console.log(`  hum_02  online, not warm for ${WARMUP_MS / 60000} minutes`);
+  console.log(`  hum_03  offline for scheduled recharge`);
 }
 
 export default app;
