@@ -1,0 +1,17 @@
+{
+  "name": "human-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "An integration guide for working with humans.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "pnpm --filter @human-api/server dev",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  },
+  "packageManager": "pnpm@9.15.0"
+}

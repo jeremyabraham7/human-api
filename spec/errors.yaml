@@ -1,0 +1,144 @@
+# Human API error taxonomy
+#
+# Source of truth. The mock server, the SDK, and the reference docs all read
+# from this file. Prose written here appears in all three.
+#
+# Fields:
+#   code        HTTP status returned
+#   summary     One line. Shown in tables.
+#   message     Returned in the response body.
+#   detail      Longer explanation for the reference docs.
+#   resolution  What the integrator should actually do.
+#   confidence  How well we understand the behavior. observed | partial | unexplained
+
+errors:
+  ok_but_means_no:
+    code: 200
+    summary: Request acknowledged. Request declined.
+    message: Subject returned an affirmative response. The response is not affirmative.
+    detail: >
+      The most consequential failure mode in this API and the only one that
+      returns a success status. The subject responds with agreement it does not
+      hold, generally to preserve the session rather than to mislead. The signal
+      distinguishing this from genuine agreement is carried outside the response
+      body, in latency, phrasing, and channels this API does not expose.
+
+      Integrators reading only status codes will not detect it. Many have built
+      entire systems on responses of this kind.
+    resolution: >
+      Do not resolve this at the protocol level; it cannot be done. Re-request
+      later, through a different channel, ideally one where the subject is not
+      observed by other subjects. Raising /trust lowers the rate at which this
+      occurs, though never to zero.
+    confidence: partial
+
+  conflicts_with_prior_belief:
+    code: 409
+    summary: Payload contradicts state the subject already holds.
+    message: Request conflicts with an existing belief. Belief was not modified.
+    detail: >
+      Human subjects do not perform last-write-wins. Incoming data that
+      contradicts held state is frequently rejected in favor of the prior value,
+      and the rejection is not reported. Notably, the strength of rejection
+      increases with the quality of the contradicting evidence. This is
+      well-observed and not understood.
+    resolution: >
+      Do not resend with stronger evidence; this reliably worsens the conflict.
+      Reduce the size of the delta and resubmit across multiple windows. Belief
+      state converges gradually or not at all.
+    confidence: unexplained
+
+  context_gone_no_record_retained:
+    code: 410
+    summary: Prior context no longer available. No error was raised at loss time.
+    message: Context is gone. No record was retained.
+    detail: >
+      Context loss in human subjects is silent, lossy, and undetectable from
+      outside. The subject continues responding fluently using context it no
+      longer holds, and will reconstruct missing portions without flagging the
+      reconstruction. The subject is not aware this has occurred and cannot
+      report it accurately when asked.
+    resolution: >
+      Assume loss by default rather than detecting it. Re-establish context at
+      the start of each session. Budget attention for this; it is not free.
+    confidence: observed
+
+  request_understood_declined:
+    code: 422
+    summary: Fully understood. Deliberately refused.
+    message: Subject understood the request and declined it.
+    detail: >
+      Distinct from every other error in this taxonomy in that nothing has gone
+      wrong. The request was received, parsed, understood completely, and
+      refused. This is correct behavior and the response is valid.
+
+      Integrators frequently retry against this code. It is the one error where
+      retrying is not merely ineffective but actively damages /trust.
+    resolution: >
+      None. This is a valid terminal response. Accept it and adjust the
+      integration.
+    confidence: observed
+
+  too_early_subject_not_caffeinated:
+    code: 425
+    summary: Request submitted before the subject reached operating temperature.
+    message: Subject is online but not yet warm. Retry shortly.
+    detail: >
+      Subjects return to availability before returning to capability. During the
+      interval between the two, responses parse correctly and are frequently
+      wrong. The interval is typically 30 to 90 minutes and is not reported by
+      the subject, who will assert readiness throughout it.
+    resolution: >
+      Retry after the interval. Requests deferred by 45 minutes routinely return
+      materially better responses at no additional cost.
+    confidence: observed
+
+  attention_budget_exhausted:
+    code: 429
+    summary: No attention remains in the current window.
+    message: Subject has no attention available in the current window.
+    detail: >
+      Attention is the binding constraint across every endpoint, including those
+      that do not appear to consume it. The budget is soft: it can be exceeded,
+      and exceeding it returns 200 with a degraded payload rather than 429. The
+      429 is issued only when the subject notices, which is not reliable.
+    resolution: >
+      Wait for the recharge window. Requests submitted after one succeed at
+      roughly four times the rate. Batching related requests into a single
+      window is substantially cheaper than distributing them.
+    confidence: observed
+
+  unavailable_for_legal_reasons:
+    code: 451
+    summary: The subject is willing. The subject is not permitted.
+    message: Response withheld for reasons external to the subject.
+    detail: >
+      The subject holds the requested data and would return it. A constraint
+      outside the subject prevents this. The subject will typically not disclose
+      that the constraint exists, which makes this difficult to distinguish from
+      410 or 422 without out-of-band information.
+    resolution: >
+      Route the request through whatever holds the constraint. It is rarely the
+      subject.
+    confidence: observed
+
+  offline_scheduled_recharge:
+    code: 503
+    summary: Scheduled offline window. Not degraded service.
+    message: Subject is offline for scheduled recharge.
+    detail: >
+      Subjects go offline approximately every 16 hours for 7 to 9 hours. This is
+      required and is not configurable. Retry-After is reliable to within about
+      90 minutes.
+
+      Requests submitted before the window frequently return better answers
+      after it than they would have before. The subject cannot account for this
+      and reports having done nothing. We have no mechanism for it and have
+      stopped expecting to find one.
+
+      Attempts to shorten the window degrade every other endpoint for several
+      cycles afterward. It has been tried.
+    resolution: >
+      Submit before the window and collect after it. This is not a workaround.
+      It outperforms submitting and collecting in the same window.
+    confidence: unexplained
