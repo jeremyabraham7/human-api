@@ -1,0 +1,17 @@
+{
+  "name": "@human-api/sdk",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript client for the Human API.",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./errors": "./src/errors.ts",
+    "./types": "./src/types.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  }
+}

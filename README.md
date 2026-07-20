@@ -68,6 +68,42 @@ around it.
 subject will continue responding fluently with context it no longer has. There
 is no available method for detecting this from the outside.
 
+## Endpoints
+
+Full reference in [`docs/index.html`](docs/index.html), generated from
+[`spec/openapi.yaml`](spec/openapi.yaml).
+
+| Endpoint | Notes |
+|---|---|
+| `GET /v1/humans/{id}/attention` | Reading it spends it. There is no way to check the budget without drawing on it. |
+| `GET /v1/humans/{id}/mood` | Read-only. Inputs are always null because they are not known. |
+| `POST /v1/humans/{id}/mood` | Acknowledged. Not applied. Costs attention. |
+| `GET /v1/humans/{id}/energy` | Decreases while online. Recharges only offline. |
+| `GET /v1/humans/{id}/trust` | Read `trend` before `level`. Written slowly, cleared quickly, no bulk endpoint. |
+| `GET /v1/humans/{id}/context` | Documented, deliberately unserved. The read cannot be made truthful. |
+| `POST /v1/humans/{id}/messages` | Delivery, receipt, comprehension, and agreement are four separate states. |
+| `POST /v1/humans/{id}/commitments` | Asking for a future-tense promise. See below. |
+
+### On `/commitments`
+
+This endpoint returns `200 {"response": "yes"}` far more often than the
+commitment is held. Supplying `decline_is_a_valid_response` and
+`alternatives_offered` changes that, and the effect is large:
+
+| Request | Observed decline rate |
+|---|---|
+| No affordances | 0.000 |
+| `decline_is_a_valid_response` only | 0.429 |
+| `alternatives_offered` only | 0.337 |
+| Both | 0.787 |
+
+The zero in the first row is exact rather than rounded. A caller who never
+makes room for a decline will never receive one, and will conclude that the
+subject agrees with them about everything.
+
+A `422` from this endpoint is the best available outcome. It is a valid
+terminal response and it carries more information than the `200`.
+
 ## Rate limits
 
 Attention is the binding constraint on every endpoint, not just the ones that

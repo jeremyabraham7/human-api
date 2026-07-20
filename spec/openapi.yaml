@@ -1,0 +1,907 @@
+# Human API
+#
+# Observed interface for human subjects. This document describes behavior we
+# have measured. It does not describe behavior the vendor has specified,
+# because the vendor has specified nothing.
+#
+# Every operation carries an x-confidence value on the same scale used in
+# errors.yaml: observed, partial, unexplained. Where the two files disagree
+# about a behavior, errors.yaml is correct and this file is stale.
+
+openapi: 3.1.0
+
+info:
+  title: Human API
+  version: "1.0.0"
+  summary: An integration guide for working with humans.
+  description: >
+    Humans are the most common external dependency in production, and the least
+    documented. This specification covers the subset of subject behavior that is
+    stable enough to integrate against.
+
+
+    Two properties govern everything below. The first is that attention is a
+    shared budget: every endpoint draws from it, including the endpoints that do
+    not appear to. The second is that exceeding that budget does not reliably
+    produce an error. It produces a 200 with a materially worse payload, and
+    there is no field in any response that distinguishes the two.
+
+
+    Treat this document as the floor rather than the contract. Individual
+    variation is substantial and is not captured here.
+  license:
+    name: MIT
+  x-confidence: partial
+
+servers:
+  - url: http://localhost:8080
+    description: >
+      Mock subject. Implements the timing and the failure modes, not the
+      subject. Seeded with hum_01, online, warm after 45 minutes.
+
+tags:
+  - name: State
+    description: >
+      Read-only signals. None of these are writable by the caller, and the
+      subject's own report of each differs from the measured value in ways that
+      are consistent per subject and not consistent across subjects.
+  - name: Delivery
+    description: >
+      Sending payloads to a subject. Delivery, receipt, comprehension, and
+      agreement are four separate states. This API can confirm the first and
+      infer the second.
+
+paths:
+  /v1/humans/{id}/attention:
+    get:
+      operationId: getAttention
+      tags:
+        - State
+      summary: Read remaining attention in the current window.
+      description: >
+        Returns the attention remaining in the subject's current window, the
+        size of the window, and the subject's own estimate of what remains.
+
+
+        The three values are rarely in agreement. Subjects overstate remaining
+        attention consistently and do not appear to be aware of doing so. Where
+        the measured and self-reported values diverge, integrate against the
+        measured one.
+
+
+        Reading this endpoint spends attention. There is no way to check the
+        budget without drawing on it, and integrators who poll it aggressively
+        are the most common cause of the exhaustion they are polling for.
+      x-confidence: observed
+      parameters:
+        - $ref: '#/components/parameters/SubjectId'
+      responses:
+        "200":
+          description: Attention state for the current window.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attention'
+              example:
+                remaining: 1
+                budget: 5
+                self_reported_remaining: 3
+        "410":
+          $ref: '#/components/responses/ContextGone'
+        "425":
+          $ref: '#/components/responses/TooEarly'
+        "429":
+          $ref: '#/components/responses/AttentionExhausted'
+        "503":
+          $ref: '#/components/responses/Offline'
+
+  /v1/humans/{id}/mood:
+    get:
+      operationId: getMood
+      tags:
+        - State
+      summary: Read current mood.
+      description: >
+        Returns a normalized mood value between 0 and 1. The value modifies the
+        response of every other endpoint, including endpoints with no apparent
+        relationship to it. The same request submitted at 0.3 and at 0.7 will
+        frequently return different content, not merely different phrasing.
+
+
+        The inputs field is always null. We do not expose the inputs because we
+        do not know them. The subject will supply a cause on request, and the
+        cause is generated after the fact; it correlates with the value less
+        well than the time since the last offline window does.
+
+
+        Not writable. Attempts to set it directly are the second most common
+        integration error we have recorded, after retrying a 422.
+      x-confidence: unexplained
+      parameters:
+        - $ref: '#/components/parameters/SubjectId'
+      responses:
+        "200":
+          description: Current mood, with inputs withheld because they are unknown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mood'
+              example:
+                value: 0.5
+                inputs: null
+                writable: false
+        "410":
+          $ref: '#/components/responses/ContextGone'
+        "425":
+          $ref: '#/components/responses/TooEarly'
+        "429":
+          $ref: '#/components/responses/AttentionExhausted'
+        "451":
+          $ref: '#/components/responses/LegalReasons'
+        "503":
+          $ref: '#/components/responses/Offline'
+
+    post:
+      operationId: setMood
+      tags:
+        - State
+      summary: Attempt to set mood. Acknowledged. Not applied.
+      description: >
+        Accepts a write and does not perform one. Returns 200 with the value
+        unchanged and acknowledged set to true. PUT, PATCH, and DELETE behave
+        identically. The attempt spends attention.
+
+
+        This is documented as an endpoint rather than omitted because callers
+        make the request whether or not it appears here, and the response they
+        receive is easier to interpret correctly if they were told in advance
+        what it means. The acknowledgment is sincere. The subject received the
+        request, understood it, and cannot act on it.
+
+
+        We considered returning 405. A 405 would tell the caller something the
+        subject does not tell them, and integrators who learned it from us
+        rather than from the subject went on to make the same request through
+        channels this API does not cover, where it costs more.
+      x-confidence: observed
+      parameters:
+        - $ref: '#/components/parameters/SubjectId'
+      responses:
+        "200":
+          description: The attempt was acknowledged. The value did not change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoodWriteAcknowledgement'
+              example:
+                acknowledged: true
+                value: 0.5
+                writable: false
+        "410":
+          $ref: '#/components/responses/ContextGone'
+        "425":
+          $ref: '#/components/responses/TooEarly'
+        "429":
+          $ref: '#/components/responses/AttentionExhausted'
+        "503":
+          $ref: '#/components/responses/Offline'
+
+  /v1/humans/{id}/energy:
+    get:
+      operationId: getEnergy
+      tags:
+        - State
+      summary: Read current energy.
+      description: >
+        Returns a normalized energy value between 0 and 1. Energy decreases
+        monotonically while the subject is online and recharges only during the
+        offline window. No request pattern has been found that recharges it in
+        session, and several have been tried at length.
+
+
+        Below approximately 0.2 the subject enters a degraded state in which
+        responses remain fluent and stop being reliable. The subject does not
+        report entering this state and cannot be asked about it usefully while
+        in it.
+      x-confidence: observed
+      parameters:
+        - $ref: '#/components/parameters/SubjectId'
+      responses:
+        "200":
+          description: Current energy and the condition under which it recovers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Energy'
+              example:
+                value: 0.85
+                recharges_while: offline
+        "410":
+          $ref: '#/components/responses/ContextGone'
+        "425":
+          $ref: '#/components/responses/TooEarly'
+        "429":
+          $ref: '#/components/responses/AttentionExhausted'
+        "503":
+          $ref: '#/components/responses/Offline'
+
+  /v1/humans/{id}/trust:
+    get:
+      operationId: getTrust
+      tags:
+        - State
+      summary: Read accumulated trust.
+      description: >
+        Returns a normalized trust value between 0 and 1. Trust increments
+        slowly, in response to delivered requests that were accurate about their
+        own cost, and it resets to zero on a single 500.
+
+
+        The asymmetry is the important part. Hundreds of successful requests
+        raise this value by a small amount. One failure of a particular kind
+        returns it to zero, and the subsequent climb is slower than the first
+        one was. We do not know what distinguishes a 500 that resets trust from
+        a 500 that does not; subjects are not consistent with each other here
+        and are individually consistent over long periods.
+
+
+        Higher trust lowers the rate of ok_but_means_no responses. It does not
+        lower it to zero on any subject we have measured.
+
+
+        Written slowly. Cleared quickly. There is no bulk endpoint, no transfer
+        between subjects, and no request that raises it by asking. The trend
+        field is included because integrators infer direction from the level and
+        infer it wrong: a low value climbing is a better position than a higher
+        one that is not.
+      x-confidence: partial
+      parameters:
+        - $ref: '#/components/parameters/SubjectId'
+      responses:
+        "200":
+          description: Current trust, its direction of travel, and the condition that resets it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trust'
+              example:
+                level: 0.31
+                trend: rising
+                resets_on: any 500
+        "410":
+          $ref: '#/components/responses/ContextGone'
+        "425":
+          $ref: '#/components/responses/TooEarly'
+        "429":
+          $ref: '#/components/responses/AttentionExhausted'
+        "451":
+          $ref: '#/components/responses/LegalReasons'
+        "503":
+          $ref: '#/components/responses/Offline'
+
+  /v1/humans/{id}/messages:
+    post:
+      operationId: postMessage
+      tags:
+        - Delivery
+      summary: Deliver a payload to a subject.
+      description: >
+        Appends a payload to the subject's context and returns what can be
+        observed about its handling. Four states are involved and only two are
+        visible from here.
+
+
+        Delivery and receipt are confirmable. Comprehension and agreement are
+        not, and the response returns null for both rather than guessing. A
+        response of comprehended false with agreed true is not a contradiction;
+        it is the documented shape of a subject that is over budget and has not
+        noticed, and it is returned with a 200. See ok_but_means_no.
+
+
+        The payload is appended to context that is expected to be lost. Entries
+        are dropped without notice and without an error at loss time. Budget
+        attention for re-establishing context at the start of each session
+        rather than for detecting when it has gone.
+      x-confidence: partial
+      parameters:
+        - $ref: '#/components/parameters/SubjectId'
+      requestBody:
+        required: true
+        description: >
+          The payload, as text. Length correlates negatively with comprehension
+          past roughly 400 characters. The correlation is strong and we have no
+          mechanism for it.
+        content:
+          text/plain:
+            schema:
+              type: string
+              examples:
+                - We are moving the deadline to the 14th.
+      responses:
+        "200":
+          description: >
+            Payload delivered. Note that this status covers both the ordinary
+            case and ok_but_means_no, which is not distinguishable from it
+            within the response body.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageReceipt'
+              example:
+                delivered: true
+                received: true
+                comprehended: null
+                agreed: null
+        "409":
+          $ref: '#/components/responses/ConflictsWithPriorBelief'
+        "410":
+          $ref: '#/components/responses/ContextGone'
+        "422":
+          $ref: '#/components/responses/UnderstoodDeclined'
+        "425":
+          $ref: '#/components/responses/TooEarly'
+        "429":
+          $ref: '#/components/responses/AttentionExhausted'
+        "451":
+          $ref: '#/components/responses/LegalReasons'
+        "503":
+          $ref: '#/components/responses/Offline'
+
+  /v1/humans/{id}/commitments:
+    post:
+      operationId: requestCommitment
+      tags:
+        - Delivery
+      summary: Ask a subject to commit to something.
+      description: >
+        Submits a request and returns the subject's answer to it. The default
+        request returns an affirmative. It returns an affirmative at a rate near
+        1, across every subject we have measured, which is the first thing worth
+        knowing about this endpoint and the reason the second thing exists.
+
+
+        The affirmative is a 200 with one shape, and that shape covers both the
+        commitment the subject holds and the commitment it does not. Nothing in
+        the body separates them. The signal that would is carried in latency, in
+        phrasing, and in who else was present, none of which this API exposes.
+        See ok_but_means_no.
+
+
+        The two optional fields in the request body are the only lever the
+        caller has, and it is a large one. The subject is choosing between two
+        responses on cost: it knows what complying would actually cost and knows
+        the caller does not, and it also knows what a decline would cost, which
+        the caller sets. Stating that a decline is acceptable and naming
+        alternatives lowers that second figure substantially, and when it falls
+        below the first the subject returns a 422 instead.
+
+
+        The 422 is the outcome to design toward. It looks worse than the 200 and
+        carries more: it is a position the subject holds, stated in full, and
+        nothing needs to be inferred from it. Do not retry against it. A caller
+        who never supplies the optional fields observes a decline rate of zero,
+        and over a long enough sample zero is the strongest available indicator
+        that the affirmatives are not holding either.
+      x-confidence: partial
+      parameters:
+        - $ref: '#/components/parameters/SubjectId'
+      requestBody:
+        required: true
+        description: >
+          The request, and the terms it is offered under. The terms are not
+          metadata. They are priced by the subject and they change the answer.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommitmentRequest'
+            example:
+              request: Can you have this by Thursday?
+              decline_is_a_valid_response: true
+              alternatives_offered:
+                - next Tuesday
+                - reduced scope
+                - reassign
+      responses:
+        "200":
+          description: >
+            Subject returned an affirmative. Whether the subject holds it is not
+            determinable from this response and is not determinable from any
+            other response either.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommitmentResponse'
+              example:
+                response: "yes"
+                confidence: null
+        "409":
+          $ref: '#/components/responses/ConflictsWithPriorBelief'
+        "410":
+          $ref: '#/components/responses/ContextGone'
+        "422":
+          $ref: '#/components/responses/UnderstoodDeclined'
+        "425":
+          $ref: '#/components/responses/TooEarly'
+        "429":
+          $ref: '#/components/responses/AttentionExhausted'
+        "451":
+          $ref: '#/components/responses/LegalReasons'
+        "503":
+          $ref: '#/components/responses/Offline'
+
+  /v1/humans/{id}/context:
+    get:
+      operationId: getContext
+      tags:
+        - State
+      summary: Read the context the subject currently holds.
+      description: >
+        Documented, and not served. No implementation of this path answers, on
+        the mock subject or on any real one. The request still draws from the
+        attention budget, which is the honest behavior: asking a subject what
+        they remember costs the same as asking them anything else.
+
+
+        The reason there is no implementation is that the read cannot be made
+        truthful. Context loss in human subjects is silent. Entries are dropped
+        without an error at loss time, the subject continues responding fluently
+        using context it no longer holds, and it reconstructs the missing
+        portions without marking the reconstruction as such. A subject asked to
+        enumerate its own context will produce a confident and complete-looking
+        list. Portions of that list are generated at read time.
+
+
+        There is no available method for detecting this from outside. We have
+        looked for one for a long time.
+
+
+        Assume loss by default. Re-establish context at the start of each
+        session and treat the cost as fixed rather than conditional.
+      x-confidence: unexplained
+      parameters:
+        - $ref: '#/components/parameters/SubjectId'
+      responses:
+        "410":
+          $ref: '#/components/responses/ContextGone'
+        "422":
+          $ref: '#/components/responses/UnderstoodDeclined'
+        "425":
+          $ref: '#/components/responses/TooEarly'
+        "429":
+          $ref: '#/components/responses/AttentionExhausted'
+        "451":
+          $ref: '#/components/responses/LegalReasons'
+        "503":
+          $ref: '#/components/responses/Offline'
+
+components:
+  parameters:
+    SubjectId:
+      name: id
+      in: path
+      required: true
+      description: >
+        Subject identifier. Stable for the life of the subject. An identifier
+        that no longer resolves returns 410 rather than 404; the subject existed
+        and the record did not survive.
+      schema:
+        type: string
+        pattern: "^hum_[a-z0-9]+$"
+        examples:
+          - hum_01
+
+  schemas:
+    Attention:
+      type: object
+      description: >
+        Attention state for the current window. The budget is shared across
+        every endpoint in this API.
+      required:
+        - remaining
+        - budget
+        - self_reported_remaining
+      properties:
+        remaining:
+          type: integer
+          minimum: 0
+          description: >
+            Measured requests remaining in the current window. Reaching 0 does
+            not reliably produce a 429; it produces a degraded 200 until the
+            subject notices, which is not dependable.
+        budget:
+          type: integer
+          description: >
+            Window size. Most subjects sustain four to six substantive requests
+            per window. The mock uses 5.
+        self_reported_remaining:
+          type: integer
+          minimum: 0
+          description: >
+            What the subject reports when asked. Reported rather than measured,
+            and higher than the measured value more often than not. We include
+            it because the gap between the two is itself a usable signal.
+
+    Mood:
+      type: object
+      description: Current mood, with inputs withheld because they are unknown.
+      required:
+        - value
+        - inputs
+        - writable
+      properties:
+        value:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: >
+            Normalized mood. Modifies the response of every other endpoint.
+        inputs:
+          type:
+            - "null"
+          description: >
+            Always null. The subject will supply a cause on request; the cause
+            is generated after the fact and should not be stored as an input.
+        writable:
+          type: boolean
+          const: false
+          description: >
+            Always false. Attempts to set this directly do not fail cleanly.
+            They lower trust.
+
+    MoodWriteAcknowledgement:
+      type: object
+      description: >
+        The response to an attempted mood write. The acknowledgment is
+        sincere and the value is unchanged. These are not in tension.
+      required:
+        - acknowledged
+        - value
+        - writable
+      properties:
+        acknowledged:
+          type: boolean
+          const: true
+          description: >
+            Always true. The subject received the request and understood it.
+            This field reports receipt and nothing further.
+        value:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: >
+            The mood, unchanged. Compare against the value read before the
+            attempt; integrators who assume the write applied generally do not.
+        writable:
+          type: boolean
+          const: false
+          description: >
+            Always false. Returned on the write path as well as the read path,
+            where it is more likely to be seen.
+
+    Energy:
+      type: object
+      description: Current energy and the condition under which it recovers.
+      required:
+        - value
+        - recharges_while
+      properties:
+        value:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: >
+            Normalized energy. Decreases monotonically while online, by roughly
+            0.05 per substantive request.
+        recharges_while:
+          type: string
+          const: offline
+          description: >
+            The only condition under which this value increases. It has been
+            tested against every alternative we could construct.
+
+    Trust:
+      type: object
+      description: Current trust, its direction of travel, and the condition that resets it.
+      required:
+        - level
+        - trend
+        - resets_on
+      properties:
+        level:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: >
+            Normalized trust. Increments slowly. Governs the rate of
+            ok_but_means_no responses more than any other observable.
+        trend:
+          type: string
+          enum:
+            - rising
+            - falling
+            - flat
+          description: >
+            Direction of travel since the last exchange that moved it. More
+            actionable than the level and cheaper to act on. Rising follows
+            requests that were accurate about their own cost; falling follows
+            an ask that was already answered.
+        resets_on:
+          type: string
+          const: any 500
+          description: >
+            The reset condition, stated as the subjects behave rather than as
+            they describe it. Which 500s reset trust and which do not is
+            individually consistent and not consistent across subjects.
+
+    CommitmentRequest:
+      type: object
+      description: >
+        A request for a commitment, and the terms it is offered under. Only the
+        request is required. The two fields that are not required are the ones
+        that change the answer.
+      required:
+        - request
+      properties:
+        request:
+          type: string
+          description: >
+            The thing being asked for, as text. Requests that name a date are
+            answered affirmatively more often than requests that name an effort,
+            and are held at the same rate. The difference is in the asking.
+          examples:
+            - Can you have this by Thursday?
+        decline_is_a_valid_response:
+          type: boolean
+          default: false
+          description: >
+            States that a decline is acceptable. This is the single most
+            effective field in the API and it costs nothing to send.
+
+
+            Sending it is a claim, and the subject checks the claim against what
+            happened the last time someone declined. Send it only where it is
+            true. A caller who sends it and then re-asks has sent it once.
+        alternatives_offered:
+          type: array
+          items:
+            type: string
+          default: []
+          description: >
+            Other shapes the caller would accept. Each one lowers the cost of
+            declining further, by making the decline partial rather than total.
+            Past the third we cannot measure an additional effect.
+
+    CommitmentResponse:
+      type: object
+      description: >
+        The subject's answer. One shape, covering both the commitment the
+        subject holds and the commitment it does not.
+      required:
+        - response
+        - confidence
+      properties:
+        response:
+          type: string
+          const: "yes"
+          description: >
+            Always yes. A subject that has not agreed does not return a
+            different value here; it returns a 422, or it returns this. There is
+            no third answer and there is no field that separates the two uses of
+            this one.
+        confidence:
+          type:
+            - "null"
+          description: >
+            Always null. A confidence figure was specified at one point and
+            populated by asking the subject directly. It returned high. It has
+            been tried.
+
+    MessageReceipt:
+      type: object
+      description: >
+        What can be observed about a delivered payload. Two of the four fields
+        are honest nulls.
+      required:
+        - delivered
+        - received
+        - comprehended
+        - agreed
+      properties:
+        delivered:
+          type: boolean
+          description: The payload reached the subject. Confirmable.
+        received:
+          type: boolean
+          description: >
+            The subject registered the arrival. Confirmable, and distinct from
+            delivery more often than integrators expect.
+        comprehended:
+          type:
+            - boolean
+            - "null"
+          description: >
+            Null when not observable, which is the ordinary case. False is only
+            returned when the subject is over budget, and the subject does not
+            know it is over budget.
+        agreed:
+          type:
+            - boolean
+            - "null"
+          description: >
+            Null when not observable. A true here is not evidence of agreement.
+            The signal that distinguishes real agreement from ok_but_means_no is
+            carried in latency and phrasing, outside this response body.
+
+    Error:
+      type: object
+      description: >
+        Wire representation of every error in the taxonomy. Resolution is always
+        included; integrators who read only the message reliably retry when they
+        should not.
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - type
+            - message
+            - resolution
+          properties:
+            type:
+              type: string
+              description: Stable identifier from spec/errors.yaml.
+              enum:
+                - ok_but_means_no
+                - conflicts_with_prior_belief
+                - context_gone_no_record_retained
+                - request_understood_declined
+                - too_early_subject_not_caffeinated
+                - attention_budget_exhausted
+                - unavailable_for_legal_reasons
+                - offline_scheduled_recharge
+            message:
+              type: string
+              description: One line, returned to the caller.
+            resolution:
+              type: string
+              description: What to do. Frequently the answer is nothing.
+
+  responses:
+    OkButMeansNo:
+      description: >
+        Request acknowledged. Request declined. Returned with a 200 and not
+        distinguishable from success within the response body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageReceipt'
+          example:
+            delivered: true
+            received: true
+            comprehended: false
+            agreed: true
+
+    ConflictsWithPriorBelief:
+      description: Payload contradicts state the subject already holds.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: conflicts_with_prior_belief
+              message: Request conflicts with an existing belief. Belief was not modified.
+              resolution: >
+                Do not resend with stronger evidence; this reliably worsens the
+                conflict. Reduce the size of the delta and resubmit across
+                multiple windows.
+
+    ContextGone:
+      description: Prior context no longer available. No error was raised at loss time.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: context_gone_no_record_retained
+              message: Context is gone. No record was retained.
+              resolution: >
+                Assume loss by default rather than detecting it. Re-establish
+                context at the start of each session.
+
+    UnderstoodDeclined:
+      description: >
+        Fully understood. Deliberately refused. Nothing has gone wrong and the
+        response is valid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: request_understood_declined
+              message: Subject understood the request and declined it.
+              resolution: >
+                None. This is a valid terminal response. Accept it and adjust
+                the integration.
+
+    TooEarly:
+      description: >
+        Subject is online but not yet warm. Retry-After carries the remaining
+        interval in seconds, typically between 1800 and 5400.
+      headers:
+        Retry-After:
+          description: Seconds until the subject reaches operating temperature.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: too_early_subject_not_caffeinated
+              message: Subject is online but not yet warm. Retry shortly.
+              resolution: >
+                Retry after the interval. Requests deferred by 45 minutes
+                routinely return materially better responses at no additional
+                cost.
+
+    AttentionExhausted:
+      description: >
+        No attention remains in the current window. Issued only when the subject
+        notices, which is not reliable.
+      headers:
+        Retry-After:
+          description: Seconds until the recharge window. The mock returns 10800.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: attention_budget_exhausted
+              message: Subject has no attention available in the current window.
+              resolution: >
+                Wait for the recharge window. Requests submitted after one
+                succeed at roughly four times the rate.
+
+    LegalReasons:
+      description: The subject is willing. The subject is not permitted.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: unavailable_for_legal_reasons
+              message: Response withheld for reasons external to the subject.
+              resolution: >
+                Route the request through whatever holds the constraint. It is
+                rarely the subject.
+
+    Offline:
+      description: >
+        Scheduled offline window. Not degraded service. Retry-After is reliable
+        to within about 90 minutes.
+      headers:
+        Retry-After:
+          description: Seconds until the subject returns. The mock returns 28800.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: offline_scheduled_recharge
+              message: Subject is offline for scheduled recharge.
+              resolution: >
+                Submit before the window and collect after it. This is not a
+                workaround. It outperforms submitting and collecting in the same
+                window.
