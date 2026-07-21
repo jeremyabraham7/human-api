@@ -112,6 +112,23 @@ export type HeldPosition = Agreement | Declination;
 /** Confidence in our understanding of a documented behavior. */
 export type Confidence = "observed" | "partial" | "unexplained";
 
+/**
+ * Where a documented failure comes from.
+ *
+ * `caller` is the value worth reading. It marks the failures produced by the
+ * timing, the frequency, the channel, or the terms a request was offered
+ * under, all of which are yours to change, and roughly half of the taxonomy
+ * carries it.
+ *
+ * `subject` records origin rather than fault: the failure begins inside the
+ * human and is theirs, and naming that is more useful than inventing a lever
+ * the caller does not have. `neither` means it predates the exchange and
+ * nobody in it produced one.
+ *
+ * The enum values are the wire contract and are not renamed here.
+ */
+export type Origin = "caller" | "subject" | "neither";
+
 /** Which way trust is travelling. It travels in one direction at a time. */
 export type TrustTrend = "rising" | "falling" | "flat";
 

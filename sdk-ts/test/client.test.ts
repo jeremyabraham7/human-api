@@ -2,16 +2,25 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   OverwhelmedError,
   ContextGoneNoRecordRetainedError,
+  DoesNotKnowHowError,
   HumanApi,
   HumanApiError,
+  HumanLockedError,
+  LoopDetectedError,
+  NoAcceptableAnswerError,
+  NotYoursToAskError,
   OfflineScheduledRechargeError,
+  PreambleTooLongError,
   RequestUnderstoodDeclinedError,
+  StillListeningError,
   TooEarlyNotCaffeinatedError,
   UnrecognizedResponseError,
   assertActuallyAgreed,
   assumeCurrent,
+  errorFrom,
   heldPosition,
   isHumanApiError,
+  originatesWithCaller,
   type Agreement,
   type FetchLike,
   type MoodReading,
@@ -318,6 +327,197 @@ describe("documented failures", () => {
     expect((error as HumanApiError).type).toBe("conflicts_with_prior_belief");
     expect((error as HumanApiError).resolution.length).toBeGreaterThan(0);
     expect((error as HumanApiError).confidence).toBe("unexplained");
+  });
+});
+
+describe("failures that used to arrive unrecognized", () => {
+  it("does not ask again after a 100, because the turn has not ended", () => {
+    // A 1xx is not a status a Response can be constructed with, and it is not
+    // one the transport surfaces. It arrives through the parser, which is the
+    // layer that decides what a body means.
+    const error = errorFrom(
+      100,
+      JSON.stringify(
+        errorBody("still_listening", "Human is listening. Continue.", "Do nothing."),
+      ),
+      { humanId: "hum_01" },
+    );
+
+    expect(error).toBeInstanceOf(StillListeningError);
+    expect(error.status).toBe(100);
+    expect(error.resolution).toContain("send nothing and wait");
+    expect(error.originatesWith).toBe("neither");
+  });
+
+  it("returns 406 when the true answer is outside the range the caller left", async () => {
+    transport.mockResolvedValueOnce(
+      json(
+        406,
+        errorBody(
+          "no_acceptable_answer",
+          "No answer you would accept exists.",
+          "Widen what you will accept.",
+        ),
+      ),
+    );
+
+    const error = await human()
+      .send("is the Friday date still realistic?")
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(NoAcceptableAnswerError);
+    expect((error as NoAcceptableAnswerError).confidence).toBe("partial");
+    expect(originatesWithCaller(error as HumanApiError)).toBe(true);
+  });
+
+  it("returns 431 when the question was at the bottom of the message", async () => {
+    transport.mockResolvedValueOnce(
+      json(
+        431,
+        errorBody(
+          "preamble_too_long",
+          "Human disengaged before the question.",
+          "Re-send with the question in the first line.",
+        ),
+      ),
+    );
+
+    const error = await human()
+      .send("some background, some justification, and then the ask")
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PreambleTooLongError);
+    expect((error as PreambleTooLongError).resolution).toContain("first line");
+    expect(originatesWithCaller(error as HumanApiError)).toBe(true);
+  });
+
+  it("returns 508 when the exchange has run before to the same result", async () => {
+    transport.mockResolvedValueOnce(
+      json(
+        508,
+        errorBody(
+          "loop_detected",
+          "This conversation has happened before.",
+          "Stop re-running it.",
+        ),
+      ),
+    );
+
+    const error = await human()
+      .requestCommitment("Can we revisit the staffing question?")
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(LoopDetectedError);
+    expect((error as LoopDetectedError).status).toBe(508);
+    expect(originatesWithCaller(error as HumanApiError)).toBe(true);
+  });
+
+  it("keeps 501 apart from 422, because cannot is not will not", async () => {
+    transport.mockResolvedValueOnce(
+      json(
+        501,
+        errorBody(
+          "does_not_know_how",
+          "Human does not know how.",
+          "Separate cannot from will not.",
+        ),
+      ),
+    );
+
+    const error = await human()
+      .requestCommitment("Can you take the migration on?")
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(DoesNotKnowHowError);
+    expect(error).not.toBeInstanceOf(RequestUnderstoodDeclinedError);
+    expect((error as DoesNotKnowHowError).originatesWith).toBe("subject");
+    expect(originatesWithCaller(error as HumanApiError)).toBe(false);
+  });
+
+  it("returns the 501 as an error rather than as a decline it can be built on", async () => {
+    transport.mockResolvedValueOnce(
+      json(
+        501,
+        errorBody(
+          "does_not_know_how",
+          "Human does not know how.",
+          "Separate cannot from will not.",
+        ),
+      ),
+    );
+
+    // Only the 422 becomes a Declination. A 501 carries no position to hold.
+    await expect(human().requestCommitment("Can you take the migration on?")).rejects.toBeInstanceOf(
+      DoesNotKnowHowError,
+    );
+  });
+});
+
+describe("reading who produced a failure", () => {
+  it("marks the failures a change on the caller's side would reach", async () => {
+    transport.mockResolvedValueOnce(
+      json(
+        425,
+        errorBody(
+          "too_early_not_caffeinated",
+          "Human is awake but not yet functional.",
+          "Retry after the interval.",
+        ),
+      ),
+    );
+
+    const error = await human()
+      .attention()
+      .catch((e: unknown) => e);
+
+    expect((error as TooEarlyNotCaffeinatedError).originatesWith).toBe("caller");
+    expect(originatesWithCaller(error as HumanApiError)).toBe(true);
+  });
+
+  it("marks the failures that began before the request and are not the caller's", async () => {
+    transport.mockResolvedValueOnce(
+      json(
+        423,
+        errorBody(
+          "human_locked",
+          "Human is dealing with something.",
+          "Reduce what you send.",
+        ),
+      ),
+    );
+
+    const error = await human()
+      .mood()
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(HumanLockedError);
+    expect((error as HumanLockedError).originatesWith).toBe("subject");
+    expect(originatesWithCaller(error as HumanApiError)).toBe(false);
+  });
+
+  it("marks the failures nobody in the exchange produced", async () => {
+    transport.mockResolvedValueOnce(
+      json(403, errorBody("not_yours_to_ask", "Not yours to ask.", "Accept it as terminal.")),
+    );
+
+    const error = await human()
+      .trust()
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(NotYoursToAskError);
+    expect((error as NotYoursToAskError).originatesWith).toBe("neither");
+  });
+
+  it("establishes nothing about the origin of a response it does not document", async () => {
+    transport.mockResolvedValueOnce(new Response("not json", { status: 599 }));
+
+    const error = await human()
+      .energy()
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(UnrecognizedResponseError);
+    expect((error as UnrecognizedResponseError).originatesWith).toBeNull();
+    expect(originatesWithCaller(error as HumanApiError)).toBe(false);
   });
 });
 

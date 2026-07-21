@@ -105,9 +105,9 @@ not holding either.
 
 ## Errors
 
-One class per type this client raises, drawn from
-[`spec/errors.yaml`](../spec/errors.yaml) and each carrying the `resolution`
-text from the specification:
+One class per entry in [`spec/errors.yaml`](../spec/errors.yaml). There are
+thirty-four, each carrying the `summary`, `message`, and `resolution` text from
+the specification verbatim:
 
 ```ts
 import { isHumanApiError } from "@human-api/sdk";
@@ -121,14 +121,50 @@ try {
 }
 ```
 
+Every documented type has a class, so every documented type is catchable by
+name. Anything outside the specification arrives as `UnrecognizedResponseError`
+with the raw body attached, rather than being folded into the nearest
+documented neighbour.
+
 For several of these the resolution is to do nothing. `422` is a valid terminal
 response and retrying against it lowers `/trust`. `503` is a scheduled window,
 not an outage, and submitting before it and collecting after it outperforms
-doing both inside one window.
+doing both inside one window. `100` is not a failure at all — the turn has not
+ended, and sending into the gap replaces the response being assembled with a
+faster one.
 
 `OkButMeansNoError` is exported and is never thrown. The response it describes
 is a well-formed success at every layer the transport can see. Construct it
 yourself if your integration needs to represent the state.
+
+### Where a failure came from
+
+Each error carries `originatesWith`, taken from the specification. It answers
+the question a catch block usually wants answered and the status code cannot:
+
+```ts
+import { originatesWithCaller } from "@human-api/sdk";
+
+if (isHumanApiError(error) && originatesWithCaller(error)) {
+  // The timing, the frequency, the channel, or the terms produced this, and
+  // all four are yours. Change one before sending again.
+}
+```
+
+`caller` covers roughly half the taxonomy — `413` was too many items in one
+message, `431` put the question below the preamble, `428` withheld the
+background, `406` narrowed the range of answers until only one was left.
+`subject` records origin rather than fault: `423` and `501` begin inside the
+human and no phrasing on your side reaches them. `neither` means the failure
+predates the exchange, and the remaining work is in how you read it. It is
+`null` only on `UnrecognizedResponseError`, where nothing has been established.
+
+The specification also records `what_you_can_do_differently` for each entry.
+That text is not carried on the class. It is addressed to the caller about the
+caller's own behavior before the request, and by the time you are holding an
+error the field that applies is `resolution`. Read it in
+[`spec/errors.yaml`](../spec/errors.yaml) while you are designing the
+integration, not while you are handling a response.
 
 ## Options not honored
 

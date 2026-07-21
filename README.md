@@ -29,8 +29,9 @@ you can stop causing.
 
 **The goal of this repository is to make working with humans easier.** Every
 endpoint, every error, and every page here is measured against that. If
-something documented here does not reduce the cost of an integration, or make
-a failure legible before it is expensive, it should not be here.
+something documented here does not reduce the cost of an integration, make a
+failure legible before it is expensive, or make you believe the parts that do,
+it should not be here.
 
 This is an attempt to write the folklore down.
 
@@ -150,32 +151,46 @@ fault. Read the `caller` rows first. They are the ones you can stop producing.
 
 | Code | Type | Originates with |
 |------|------|-----------------|
+| `100` | `still_listening` | `neither` |
 | `200` | `ok_but_means_no` | `caller` |
 | `202` | `will_circle_back` | `neither` |
+| `204` | `nothing_to_add` | `neither` |
+| `206` | `partial_answer` | `caller` |
 | `304` | `answer_unchanged` | `caller` |
+| `400` | `did_not_understand` | `caller` |
 | `401` | `rapport_not_established` | `caller` |
 | `402` | `requires_compensation` | `caller` |
 | `403` | `not_yours_to_ask` | `neither` |
 | `404` | `no_such_human` | `caller` |
 | `405` | `wrong_channel_for_this` | `caller` |
+| `406` | `no_acceptable_answer` | `caller` |
 | `409` | `conflicts_with_prior_belief` | `caller` |
 | `410` | `context_gone_no_record_retained` | `neither` |
+| `411` | `scope_required` | `caller` |
 | `413` | `too_much_at_once` | `caller` |
 | `418` | `not_to_be_parsed_literally` | `neither` |
+| `421` | `wrong_human` | `caller` |
 | `422` | `request_understood_declined` | `neither` |
 | `423` | `human_locked` | `subject` |
+| `424` | `blocked_on_someone_else` | `neither` |
 | `425` | `too_early_not_caffeinated` | `caller` |
 | `428` | `context_required_first` | `caller` |
 | `429` | `overwhelmed` | `caller` |
+| `431` | `preamble_too_long` | `caller` |
 | `451` | `unavailable_for_legal_reasons` | `neither` |
 | `500` | `unrelated_to_you` | `subject` |
+| `501` | `does_not_know_how` | `subject` |
 | `502` | `relayed_through_intermediary` | `caller` |
 | `503` | `offline_scheduled_recharge` | `neither` |
 | `507` | `no_capacity_to_hold_more` | `subject` |
+| `508` | `loop_detected` | `caller` |
+| `511` | `reason_required` | `caller` |
 
 ## Stability
 
-Human API has been in v1 for approximately 300,000 years. There is no v2.
+Human API has been in v1 for approximately 300,000 years. There is no v2, no
+deprecation notice, and nobody to escalate to. The rest of this section follows
+from that.
 
 Individual humans change without notice and without versioning. A human who
 returned one answer reliably for years may begin returning another, and will

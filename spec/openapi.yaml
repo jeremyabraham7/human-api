@@ -119,6 +119,8 @@ paths:
           $ref: '#/components/responses/UnrelatedToYou'
         "503":
           $ref: '#/components/responses/Offline'
+        "511":
+          $ref: '#/components/responses/ReasonRequired'
 
   /v1/humans/{id}/mood:
     get:
@@ -175,6 +177,8 @@ paths:
           $ref: '#/components/responses/UnrelatedToYou'
         "503":
           $ref: '#/components/responses/Offline'
+        "511":
+          $ref: '#/components/responses/ReasonRequired'
 
     post:
       operationId: setMood
@@ -273,6 +277,8 @@ paths:
           $ref: '#/components/responses/UnrelatedToYou'
         "503":
           $ref: '#/components/responses/Offline'
+        "511":
+          $ref: '#/components/responses/ReasonRequired'
 
   /v1/humans/{id}/trust:
     get:
@@ -337,6 +343,8 @@ paths:
           $ref: '#/components/responses/UnrelatedToYou'
         "503":
           $ref: '#/components/responses/Offline'
+        "511":
+          $ref: '#/components/responses/ReasonRequired'
 
   /v1/humans/{id}/messages:
     post:
@@ -378,6 +386,8 @@ paths:
               examples:
                 - We are moving the deadline to the 14th.
       responses:
+        "100":
+          $ref: '#/components/responses/StillListening'
         "200":
           description: >
             Payload delivered. Note that this status covers both the ordinary
@@ -394,6 +404,12 @@ paths:
                 agreed: null
         "202":
           $ref: '#/components/responses/WillCircleBack'
+        "204":
+          $ref: '#/components/responses/NothingToAdd'
+        "206":
+          $ref: '#/components/responses/PartialAnswer'
+        "400":
+          $ref: '#/components/responses/DidNotUnderstand'
         "404":
           $ref: '#/components/responses/NoSuchHuman'
         "409":
@@ -402,24 +418,20 @@ paths:
           $ref: '#/components/responses/ContextGone'
         "413":
           $ref: '#/components/responses/TooMuchAtOnce'
-        "418":
-          $ref: '#/components/responses/NotToBeParsedLiterally'
-        "422":
-          $ref: '#/components/responses/UnderstoodDeclined'
-        "425":
-          $ref: '#/components/responses/TooEarly'
         "428":
           $ref: '#/components/responses/ContextRequiredFirst'
         "429":
           $ref: '#/components/responses/Overwhelmed'
-        "451":
-          $ref: '#/components/responses/LegalReasons'
+        "431":
+          $ref: '#/components/responses/PreambleTooLong'
         "502":
           $ref: '#/components/responses/RelayedThroughIntermediary'
         "503":
           $ref: '#/components/responses/Offline'
         "507":
           $ref: '#/components/responses/NoCapacityToHoldMore'
+        "508":
+          $ref: '#/components/responses/LoopDetected'
 
   /v1/humans/{id}/commitments:
     post:
@@ -497,26 +509,30 @@ paths:
           $ref: '#/components/responses/NoSuchHuman'
         "405":
           $ref: '#/components/responses/WrongChannelForThis'
-        "409":
-          $ref: '#/components/responses/ConflictsWithPriorBelief'
-        "410":
-          $ref: '#/components/responses/ContextGone'
+        "406":
+          $ref: '#/components/responses/NoAcceptableAnswer'
+        "411":
+          $ref: '#/components/responses/ScopeRequired'
         "418":
           $ref: '#/components/responses/NotToBeParsedLiterally'
+        "421":
+          $ref: '#/components/responses/WrongHuman'
         "422":
           $ref: '#/components/responses/UnderstoodDeclined'
         "423":
           $ref: '#/components/responses/HumanLocked'
-        "425":
-          $ref: '#/components/responses/TooEarly'
+        "424":
+          $ref: '#/components/responses/BlockedOnSomeoneElse'
         "429":
           $ref: '#/components/responses/Overwhelmed'
-        "451":
-          $ref: '#/components/responses/LegalReasons'
+        "501":
+          $ref: '#/components/responses/DoesNotKnowHow'
         "503":
           $ref: '#/components/responses/Offline'
         "507":
           $ref: '#/components/responses/NoCapacityToHoldMore'
+        "508":
+          $ref: '#/components/responses/LoopDetected'
 
   /v1/humans/{id}/context:
     get:
@@ -572,6 +588,8 @@ paths:
           $ref: '#/components/responses/UnrelatedToYou'
         "503":
           $ref: '#/components/responses/Offline'
+        "511":
+          $ref: '#/components/responses/ReasonRequired'
 
 components:
   parameters:
@@ -695,8 +713,9 @@ components:
           type: string
           const: offline
           description: >
-            The only condition under which this value increases. It has been
-            tested against every alternative we could construct.
+            The only condition under which this value increases. Nothing you
+            send recovers it, so spend it deliberately: put the requests that
+            need judgment early in the window rather than late.
 
     Trust:
       type: object
@@ -851,28 +870,40 @@ components:
               type: string
               description: Stable identifier from spec/errors.yaml.
               enum:
+                - still_listening
                 - ok_but_means_no
                 - will_circle_back
+                - nothing_to_add
+                - partial_answer
                 - answer_unchanged
+                - did_not_understand
                 - rapport_not_established
                 - requires_compensation
                 - not_yours_to_ask
                 - no_such_human
                 - wrong_channel_for_this
+                - no_acceptable_answer
                 - conflicts_with_prior_belief
                 - context_gone_no_record_retained
+                - scope_required
                 - too_much_at_once
                 - not_to_be_parsed_literally
+                - wrong_human
                 - request_understood_declined
                 - human_locked
+                - blocked_on_someone_else
                 - too_early_not_caffeinated
                 - context_required_first
                 - overwhelmed
+                - preamble_too_long
                 - unavailable_for_legal_reasons
                 - unrelated_to_you
+                - does_not_know_how
                 - relayed_through_intermediary
                 - offline_scheduled_recharge
                 - no_capacity_to_hold_more
+                - loop_detected
+                - reason_required
             message:
               type: string
               description: One line, returned to the caller.
@@ -881,6 +912,16 @@ components:
               description: What to do. Frequently the answer is nothing.
 
   responses:
+    # Informational. Carries no body, which is the whole of the difficulty:
+    # nothing arrives, and nothing arriving is what callers read as a failure.
+    StillListening:
+      description: >
+        Response in progress. The pause is part of it. The turn has not ended
+        and nothing is waiting on you. There is no body here and there is not
+        meant to be one; the remainder arrives on its own, commonly within two
+        to four seconds. Sending again discards it and replaces it with a
+        faster answer.
+
     OkButMeansNo:
       description: >
         Request acknowledged. Request declined. Returned with a 200 and not
@@ -910,6 +951,31 @@ components:
                 date to it before the session ends, out loud, and confirm the
                 date is acceptable.
 
+    # A 204 carries no body, and here the empty body is the content: the field
+    # is genuinely empty rather than withholding something.
+    NothingToAdd:
+      description: >
+        Received. Understood. No further content. No objection is being held
+        back and no agreement is being implied. Take the empty response as
+        empty; where you need a position, ask for one directly. Callers who
+        arrived braced for resistance read this as resistance, and callers who
+        arrived hoping for a yes read it as a yes.
+
+    PartialAnswer:
+      description: Several things asked. One of them answered.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: partial_answer
+              message: Human answered part of this.
+              resolution: >
+                Re-send the unanswered parts as their own request, without
+                reference to the fact that they were skipped. Do not treat the
+                omission as a decline; there is nothing in it to read.
+
     AnswerUnchanged:
       description: Already asked. Already answered. Answer has not moved.
       content:
@@ -925,6 +991,25 @@ components:
                 of what was asked. Where you genuinely need to know whether a
                 position has moved, say that you are checking rather than
                 asking again.
+
+    DidNotUnderstand:
+      description: >
+        Question received. Question did not parse. Rarely returned: the
+        cheaper option is to answer the nearest question that did parse, and
+        nothing in that answer marks the substitution.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: did_not_understand
+              message: Human did not understand the question.
+              resolution: >
+                Ask what they took the question to mean before you act on the
+                answer. Where a response reads slightly off-axis rather than
+                wrong, this is the most likely cause. Re-ask in shorter words
+                rather than in more of them.
 
     RapportNotEstablished:
       description: Request valid. Relationship not yet sufficient to carry it.
@@ -1001,6 +1086,25 @@ components:
                 for anything that involves a judgment; group to individual for
                 anything a decline would be visible in.
 
+    NoAcceptableAnswer:
+      description: >
+        The true answer is outside the range you have said you will take. The
+        response that arrives instead is constructed rather than reported, and
+        it returns 200.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: no_acceptable_answer
+              message: No answer you would accept exists.
+              resolution: >
+                Widen what you will accept, say so out loud, and then wait.
+                Where you cannot widen it, stop asking. A question with one
+                permitted answer is not a question, and the response carries no
+                information.
+
     ConflictsWithPriorBelief:
       description: Payload contradicts state the human already holds.
       content:
@@ -1029,6 +1133,22 @@ components:
               resolution: >
                 Assume loss by default rather than detecting it. Re-establish
                 context at the start of each session.
+
+    ScopeRequired:
+      description: Answerable once the size is known. Not before.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: scope_required
+              message: Human needs to know how long this takes.
+              resolution: >
+                State the size before you are asked: hours, deadline, and what
+                finished looks like. Where you genuinely do not know, give the
+                range and say that it is a range. An estimate that turns out
+                wrong costs less than no estimate at all.
 
     TooMuchAtOnce:
       description: The request was fine. There was too much of it.
@@ -1061,6 +1181,24 @@ components:
                 and without edge is safe here and usually returns the plain
                 value.
 
+    WrongHuman:
+      description: >
+        A human. Not the one who holds this. Distinct from 404: they exist,
+        they are reachable, and they are not the endpoint for this request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: wrong_human
+              message: Wrong human for this.
+              resolution: >
+                Ask who holds this, as its own question, and route there. Where
+                you have already acted on an answer from the wrong endpoint,
+                treat it as unverified rather than as wrong. Some of it will be
+                correct and the response alone will not tell you which parts.
+
     UnderstoodDeclined:
       description: >
         Fully understood. Deliberately refused. Nothing has gone wrong and the
@@ -1091,6 +1229,25 @@ components:
                 Reduce what you send, extend every deadline you control, and do
                 not require an explanation as the price of the extension. Keep
                 the integration open and undemanding.
+
+    BlockedOnSomeoneElse:
+      description: >
+        Accepted and stopped, on a dependency they do not control. The cause
+        frequently arrives detached from the delay, because naming a blocker
+        costs more inside their organisation than your request is worth.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: blocked_on_someone_else
+              message: Human is blocked on someone else.
+              resolution: >
+                Ask what would unblock it rather than who is blocking it. The
+                first is answerable and the second frequently is not. Where you
+                have standing with the upstream party, spend it there. Where
+                you do not, move the deadline and tell them you have moved it.
 
     TooEarly:
       description: >
@@ -1152,6 +1309,25 @@ components:
                 Wait for the recharge window. Requests submitted after one
                 succeed at roughly four times the rate.
 
+    PreambleTooLong:
+      description: >
+        The question was at the bottom. They did not reach it. The most
+        reproducible entry in the taxonomy: the same request, in the same
+        words, reordered, gets answered.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: preamble_too_long
+              message: Human disengaged before the question.
+              resolution: >
+                Re-send with the question in the first line. Do not apologise
+                for re-sending and do not explain that you are re-sending,
+                because both add length to a message whose length was the
+                problem.
+
     LegalReasons:
       description: The human is willing. The human is not permitted.
       content:
@@ -1180,6 +1356,25 @@ components:
                 Serve the request you already had, keep it short, and do not
                 open a second thread about the tone. Where the work can wait a
                 day, let it.
+
+    DoesNotKnowHow:
+      description: >
+        Willing. Without the method. Absorbed into 422 by most integrations,
+        which is the confusion that does the damage: cannot and will not
+        present identically from outside.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: does_not_know_how
+              message: Human does not know how.
+              resolution: >
+                Separate cannot from will not before you respond to either.
+                Where it is cannot, ask what would be needed and supply it, or
+                route the task elsewhere and leave the relationship where it
+                was.
 
     RelayedThroughIntermediary:
       description: Message reached the human through someone else, and arrived changed.
@@ -1233,3 +1428,40 @@ components:
                 Write it down somewhere outside them and point at it. A shared
                 list, a calendar entry, a ticket. Anything moved into a durable
                 store stops competing for the space.
+
+    LoopDetected:
+      description: >
+        This exchange has run before, to the same result. A conversation that
+        recurs unchanged is not about its stated topic.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: loop_detected
+              message: This conversation has happened before.
+              resolution: >
+                Stop re-running it. Say that this has come up before and ask
+                what it is standing next to; that question is answerable far
+                more often than the loop is. Where you cannot name the adjacent
+                thing, name the loop itself and leave it there.
+
+    ReasonRequired:
+      description: >
+        Answerable once they know what it is for. A question arriving without a
+        purpose is evaluated against its worst plausible use, and the answer is
+        sized to that reading.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: reason_required
+              message: Human needs to know why you are asking.
+              resolution: >
+                Say what it is for, then ask. One sentence is enough and it
+                does not have to be a complete account. Where you have already
+                received a narrow answer to an unlabelled question, supply the
+                purpose and ask again.

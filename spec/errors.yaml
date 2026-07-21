@@ -46,6 +46,32 @@
 #   already too long.
 
 errors:
+  still_listening:
+    code: 100
+    summary: Response in progress. The pause is part of it.
+    message: "Human is listening. Continue."
+    detail: >
+      The turn has not ended. The human is assembling the rest of the response
+      and the silence is where the assembly happens; some answers are not
+      composed before they are spoken. Nothing has failed and nothing is waiting
+      on you.
+
+      The interval is short, commonly two to four seconds, and longer where the
+      question is one they have not been asked before. Callers read it as a
+      dropped connection and send again. The second send discards the response
+      that was being built and replaces it with a faster one.
+    resolution: >
+      Do nothing. This is the one code in the taxonomy where the correct
+      integration is to send nothing and wait. The remainder arrives on its own,
+      and it is usually the part you asked for.
+    confidence: observed
+    originates_with: neither
+    what_you_can_do_differently: >
+      Nothing, provided you leave the gap alone. What callers put into it is a
+      rephrasing, a softer version of the question, or an answer offered on the
+      human's behalf, and each of those closes the turn early. Count to four
+      before filling a silence. Most of them close by themselves.
+
   ok_but_means_no:
     code: 200
     summary: Request acknowledged. Request declined.
@@ -101,6 +127,57 @@ errors:
       date on it. Decide that number in advance, because in the absence of one
       the default is indefinitely.
 
+  nothing_to_add:
+    code: 204
+    summary: Received. Understood. No further content.
+    message: "Human heard you. Nothing to add."
+    detail: >
+      The message landed and was understood, and it produced no response because
+      there was nothing on the other side to send. No objection is being held
+      back and no agreement is being implied. The field is genuinely empty.
+
+      It is misread in both directions, and which direction depends entirely on
+      the caller. One expecting resistance reads it as resistance withheld;
+      one expecting a yes reads it as a yes. The two readings are incompatible
+      and the response supports neither.
+    resolution: >
+      Take the empty response as empty. Where you need a position, ask for one
+      directly, and accept that the answer may be that they do not have one. Do
+      not assemble the missing content out of what you arrived braced for.
+    confidence: observed
+    originates_with: neither
+    what_you_can_do_differently: >
+      Nothing produced this and nothing prevents it; a human with nothing to add
+      has nothing to add. What is yours is the reading. Notice which way you
+      filled the silence, and notice that it matched what you were already
+      expecting to find.
+
+  partial_answer:
+    code: 206
+    summary: Several things asked. One of them answered.
+    message: "Human answered part of this."
+    detail: >
+      The response is real and correct for the part it covers. The remaining
+      parts were not refused, not deferred, and not decided against. They fell
+      off between reading and replying, usually because the first item was
+      answerable immediately and answering it ended the turn.
+
+      Callers read the gap as a position. It is not one. Re-asking the missing
+      parts frequently returns them with no sign that they were ever skipped,
+      which is the clearest evidence available that nothing was decided about
+      them.
+    resolution: >
+      Re-send the unanswered parts as their own request, without reference to
+      the fact that they were skipped. Do not treat the omission as a decline;
+      there is nothing in it to read.
+    confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      You sent three questions in one message. Send one. A multi-part request is
+      a structure that exists on your side only; on theirs it arrives as a
+      single thing, gets a single answer, and the rest is what fell off. Where
+      the parts genuinely belong together, expect to ask twice and plan for it.
+
   answer_unchanged:
     code: 304
     summary: Already asked. Already answered. Answer has not moved.
@@ -126,6 +203,34 @@ errors:
       down, and the cost of the second ask is paid by a human who did. If you
       cannot find what they told you, that is worth saying plainly instead of
       re-asking as though it were new.
+
+  did_not_understand:
+    code: 400
+    summary: Question received. Question did not parse.
+    message: "Human did not understand the question."
+    detail: >
+      Plain ambiguity. Distinct from 422, where the question was understood and
+      refused, and from 428, where the question was clear but arrived without
+      the background needed to answer it. Here the question itself resolved to
+      nothing askable.
+
+      The complication is that this code is rarely returned. Saying that a
+      question did not make sense carries a cost most humans decline to pay,
+      particularly upward, and the cheaper option is to answer the nearest
+      question that did parse. What comes back is a confident, well-formed
+      answer to something you did not ask, with nothing in it marking the
+      substitution.
+    resolution: >
+      Ask what they took the question to mean before you act on the answer.
+      Where a response reads slightly off-axis rather than wrong, this is the
+      most likely cause. Re-ask in shorter words rather than in more of them.
+    confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      You wrote the question. Read it back and count the ways it could be taken;
+      where there is more than one, the human picks a reading and you are not
+      told which. Ask one thing in one sentence, and make it cheap for them to
+      say it did not land.
 
   rapport_not_established:
     code: 401
@@ -271,6 +376,42 @@ errors:
       in this medium specifically. Where the answer is more than it would cost
       elsewhere, you have not asked yet, you have arranged to be agreed with.
 
+  no_acceptable_answer:
+    code: 406
+    summary: The true answer is outside the range you have said you will take.
+    message: "No answer you would accept exists."
+    detail: >
+      The human has an answer. It is not in the set you have left room for, and
+      so the response you receive will be constructed rather than reported.
+
+      This is almost never built deliberately and it is always built by the
+      caller. It is assembled out of small things: the estimate that got
+      negotiated down, the risk that was met with a reason it was overstated,
+      the bad news that was received as a problem with the person delivering it.
+      Each of those is reasonable on its own. Each one narrows the range, none
+      of them are announced, and the human tracks the boundary accurately.
+
+      What is left inside the boundary is a lie or silence. Both are cheap, both
+      are available, and both return 200. A caller who has not heard anything
+      unwelcome from a human they work with closely is not receiving good news
+      either. They have removed the channel and are reading its absence as
+      health.
+    resolution: >
+      Widen what you will accept, say so out loud, and then wait. The first true
+      answer does not arrive in the session where you opened the door; it
+      arrives once the wider range has been tested on something small. Where you
+      cannot widen it, stop asking. A question with one permitted answer is not
+      a question, and the response carries no information.
+    confidence: partial
+    originates_with: caller
+    what_you_can_do_differently: >
+      Name the last three times this human told you something you did not want
+      to hear. If you cannot, the box is already built. Then watch what you do
+      in the ten seconds after an unwelcome answer, because that is where the
+      building happens: the correction, the counter-argument, the clarification
+      of why they have it wrong. None of those is unreasonable and all of them
+      are load-bearing.
+
   conflicts_with_prior_belief:
     code: 409
     summary: Payload contradicts state the human already holds.
@@ -312,6 +453,34 @@ errors:
       Nothing. You did not cause this and no integration prevents it. Hold the
       context on your side, carry it into each session, and treat their copy as
       a cache you do not control.
+
+  scope_required:
+    code: 411
+    summary: Answerable once the size is known. Not before.
+    message: "Human needs to know how long this takes."
+    detail: >
+      The human is not declining and not stalling. They cannot evaluate the
+      request because its cost is unspecified. "Can you help with this" has no
+      answer available to it. "Can you help with this, it is about two hours"
+      has two, and they can pick one.
+
+      Callers withhold scope for a consistent reason: an unsized request is
+      harder to refuse. That is the same mechanism as ok_but_means_no, arriving
+      one step earlier in the exchange. The yes you obtain this way is a yes to
+      something neither party has defined, and it gets renegotiated later, at a
+      point neither of you chooses.
+    resolution: >
+      State the size before you are asked: hours, deadline, and what finished
+      looks like. Where you genuinely do not know, give the range and say that
+      it is a range. An estimate that turns out wrong costs less than no
+      estimate at all.
+    confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      Put the number in the first sentence. If you find yourself reluctant to,
+      that reluctance is the finding: you are holding the figure back because
+      the figure invites a no. A yes obtained by keeping it out of view is not
+      one you can spend.
 
   too_much_at_once:
     code: 413
@@ -367,6 +536,34 @@ errors:
       medium cannot carry the markers, get it said out loud before you act on
       it.
 
+  wrong_human:
+    code: 421
+    summary: A human. Not the one who holds this.
+    message: "Wrong human for this."
+    detail: >
+      The address resolves and someone answers. They are not the party who holds
+      what you asked for. Distinct from 404, where the human being addressed
+      does not exist at all; here they exist, they are reachable, and they are
+      simply not the endpoint for this request.
+
+      They will often answer anyway. A misrouted request is still a request, and
+      declining costs more than assembling something plausible out of adjacent
+      knowledge. What comes back is well-formed and gets filed as authoritative,
+      because no field in the response marks which parts were reconstructed.
+    resolution: >
+      Ask who holds this, as its own question, and route there. Where you have
+      already acted on an answer from the wrong endpoint, treat it as unverified
+      rather than as wrong. Some of it will be correct and the response alone
+      will not tell you which parts.
+    confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      You routed by who was available rather than by who holds it, and that is
+      usually a fact about your timeline rather than about them. Before sending,
+      name what makes this human the right one. If the answer is that they
+      replied quickly last time, you have not selected an endpoint, you have
+      selected a latency.
+
   request_understood_declined:
     code: 422
     summary: Fully understood. Deliberately refused.
@@ -418,6 +615,35 @@ errors:
       replies are not about you, the lower throughput is not about you, and a
       caller who treats them as feedback tends to escalate, which is the one
       thing here that does cause damage.
+
+  blocked_on_someone_else:
+    code: 424
+    summary: Accepted and stopped, on a dependency they do not control.
+    message: "Human is blocked on someone else."
+    detail: >
+      The request was understood and taken on, and it has stopped. Another human
+      upstream holds something it needs — a decision, a file, an approval — and
+      nothing moves until that arrives. The human you are asking has no more
+      visibility into when it will than you do, and no lever to speed it.
+
+      They will frequently not say who. Naming a blocker carries a cost inside
+      their own organisation that your request is not worth paying, so the
+      response arrives as a general delay with no cause attached. Callers read
+      the missing cause as evasion, and apply pressure to the one party in the
+      chain who has already done their part.
+    resolution: >
+      Ask what would unblock it rather than who is blocking it. The first is
+      answerable and the second frequently is not. Where you have standing with
+      the upstream party, spend it there. Where you do not, move the deadline
+      and tell them you have moved it.
+    confidence: observed
+    originates_with: neither
+    what_you_can_do_differently: >
+      Nothing here originates with you and nothing here originates with them.
+      What you control is where the pressure lands, and by default it lands on
+      whoever answered your last message. Escalating to the human in front of
+      you turns a delay they did not cause into a conversation about them, which
+      is the only part of this that does damage.
 
   too_early_not_caffeinated:
     code: 425
@@ -493,6 +719,33 @@ errors:
       same as a new one. Most humans have four to six units in a window; decide
       in advance which of your requests are worth one.
 
+  preamble_too_long:
+    code: 431
+    summary: The question was at the bottom. They did not reach it.
+    message: "Human disengaged before the question."
+    detail: >
+      Nothing was wrong with the request. It was preceded by background,
+      justification, and an apology for the length, and attention ran out
+      somewhere in the third paragraph. The human is not aware they disengaged
+      and does not report it; from their side the message was long and they got
+      the gist of it.
+
+      The reply, where there is one, addresses the setup rather than the ask.
+      This is the most reproducible entry in the taxonomy. The same request, in
+      the same words, reordered, gets answered.
+    resolution: >
+      Re-send with the question in the first line. Do not apologise for
+      re-sending and do not explain that you are re-sending, because both add
+      length to a message whose length was the problem.
+    confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      Lead with the ask. Context after it, and only the context they need in
+      order to answer rather than the context that explains why you are asking.
+      Most preamble is written to make the caller comfortable making the
+      request, and it is paid for out of the attention the request itself
+      needed.
+
   unavailable_for_legal_reasons:
     code: 451
     summary: The human is willing. The human is not permitted.
@@ -540,6 +793,38 @@ errors:
       Callers who check whether they have done something wrong are asking a
       depleted human to spend what little they have on reassurance, which is a
       real cost and is charged for a problem that does not exist.
+
+  does_not_know_how:
+    code: 501
+    summary: Willing. Without the method.
+    message: "Human does not know how."
+    detail: >
+      The human would do this. What they do not have is the procedure, the
+      access, or the practice it requires, and acquiring any of those is not
+      something that fits inside the window you asked about.
+
+      Most integrations currently absorb this into 422, and that is the
+      confusion that does the damage. Cannot and will not present identically
+      from outside: a short answer, a deferral, a change of topic. The
+      standard caller response to a refusal is to make the case again, better.
+      Pressed that way, a 501 does not become a 200. It becomes an attempt made
+      without the method, and the cost lands first on the human and then on the
+      work.
+    resolution: >
+      Separate cannot from will not before you respond to either. Where it is
+      cannot, ask what would be needed and supply it, or route the task
+      elsewhere and leave the relationship where it was. Neither of those
+      requires the human to say the words out loud, which is the part they are
+      least likely to do.
+    confidence: observed
+    originates_with: subject
+    what_you_can_do_differently: >
+      Nothing prevents this. It is a fact about where the human is standing at
+      the time you asked, and it is not a smaller thing than the other codes
+      here; no system in this integration serves every request, ours included.
+      What is available to you is recognising it early and offering help rather
+      than pressure. An hour spent working alongside them resolves what a
+      second, better-argued request never will.
 
   relayed_through_intermediary:
     code: 502
@@ -623,3 +908,57 @@ errors:
       what you conclude from it. A dropped commitment here is not a statement
       about how much you matter to them, and a caller who reads it that way
       responds by adding more to hold.
+
+  loop_detected:
+    code: 508
+    summary: This exchange has run before, to the same result.
+    message: "This conversation has happened before."
+    detail: >
+      The request, the response, and the point at which it stops are all
+      repeats. Not similar: the same, down to the phrasing on both sides.
+      Neither party is learning from the iteration, because the iteration is not
+      where the information is.
+
+      A conversation that recurs unchanged is not about its stated topic. That
+      topic is stable, well-rehearsed, and safe to disagree about,
+      which is exactly why it is the one that keeps coming up. The actual thing
+      sits next to it and has been raised by neither of you, usually because
+      raising it costs more than another round of this does.
+    resolution: >
+      Stop re-running it. Say that this has come up before and ask what it is
+      standing next to; that question is answerable far more often than the loop
+      is. Where you cannot name the adjacent thing, name the loop itself and
+      leave it there. Both of you already know it is a loop.
+    confidence: partial
+    originates_with: caller
+    what_you_can_do_differently: >
+      Count the iterations. A third pass through the same exchange is a decision
+      to have it again, and that decision is as much yours as theirs. Nothing
+      about the next attempt is new, including the words you are about to use.
+
+  reason_required:
+    code: 511
+    summary: Answerable once they know what it is for.
+    message: "Human needs to know why you are asking."
+    detail: >
+      The information is held and would be given. What is missing is the
+      purpose. A question arriving without one gets evaluated against its worst
+      plausible use, because there is nothing else available to evaluate it
+      against, and the answer returned is sized to that reading.
+
+      Withholding the reason reads as a reason to withhold. This is not
+      suspicion and it is not about you specifically; it is the only response
+      available to an unlabelled request, and it applies with full force to
+      entirely ordinary questions asked without context.
+    resolution: >
+      Say what it is for, then ask. One sentence is enough and it does not have
+      to be a complete account. Where you have already received a narrow answer
+      to an unlabelled question, supply the purpose and ask again; the second
+      answer is routinely larger than the first.
+    confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      Put the why in front of the what. It costs one sentence and it is the
+      cheapest item in this file. Callers leave it out because the reason is
+      obvious to them, and obvious-to-the-sender is the most common shape that
+      missing context takes in this API.

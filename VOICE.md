@@ -17,9 +17,16 @@ Working with humans is hard. This repository exists to make it easier. That is
 the north star and it settles most questions of what belongs here.
 
 Every endpoint, error, page, and type is measured against it: does this reduce
-the cost of an integration, or make a failure legible before it becomes
-expensive? A joke that does neither is cut, however good it is. A dull
-paragraph that does either is kept.
+the cost of an integration, make a failure legible before it becomes expensive,
+or make the reader believe the parts that do? A joke that does none of the
+three is cut, however good it is. A dull paragraph that does any of them is
+kept.
+
+The third clause is not a loophole and it is not an excuse to be charming. A
+warning nobody acts on has reduced no cost, and a document nobody finishes
+has reduced none either. Writing that earns the reader's attention is doing
+work. Writing that merely enjoys itself is not, and the difference is usually
+obvious on a second read.
 
 This is also what keeps the tone honest. The narrator is not cataloguing
 human limitations for their own sake. It is trying to help, it has been at
