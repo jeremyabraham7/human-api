@@ -1,12 +1,17 @@
 # Human API
 #
-# Observed interface for human subjects. This document describes behavior we
-# have measured. It does not describe behavior the vendor has specified,
-# because the vendor has specified nothing.
+# Observed interface for humans. This document describes behavior we have
+# measured. It does not describe behavior the vendor has specified, because the
+# vendor has specified nothing.
 #
 # Every operation carries an x-confidence value on the same scale used in
 # errors.yaml: observed, partial, unexplained. Where the two files disagree
 # about a behavior, errors.yaml is correct and this file is stale.
+#
+# Operations whose dominant failure is produced by the caller also carry
+# x-originates-with: caller, matching the originates_with field in errors.yaml.
+# The absence of the key means the dominant failure on that operation is not the
+# caller's, not that the caller cannot make things worse.
 
 openapi: 3.1.0
 
@@ -15,9 +20,20 @@ info:
   version: "1.0.0"
   summary: An integration guide for working with humans.
   description: >
+    Working with humans is hard. This specification exists to make it easier,
+    and everything in it is measured against that: if a documented behavior does
+    not reduce the cost of an integration, or make a failure legible before it
+    becomes expensive, it does not belong here.
+
+
     Humans are the most common external dependency in production, and the least
-    documented. This specification covers the subset of subject behavior that is
+    documented. This specification covers the subset of human behavior that is
     stable enough to integrate against.
+
+
+    Some of the difficulty is not theirs. Several of the failures below are
+    caused by the caller, and are marked where that is the case, because a
+    difficulty you are causing is the kind you can stop causing.
 
 
     Two properties govern everything below. The first is that attention is a
@@ -36,18 +52,18 @@ info:
 servers:
   - url: http://localhost:8080
     description: >
-      Mock subject. Implements the timing and the failure modes, not the
-      subject. Seeded with hum_01, online, warm after 45 minutes.
+      Mock human. Implements the timing and the failure modes, not the human.
+      Seeded with hum_01, online, warm after 45 minutes.
 
 tags:
   - name: State
     description: >
       Read-only signals. None of these are writable by the caller, and the
-      subject's own report of each differs from the measured value in ways that
-      are consistent per subject and not consistent across subjects.
+      human's own report of each differs from the measured value in ways that
+      hold steady within one human and do not carry across to the next.
   - name: Delivery
     description: >
-      Sending payloads to a subject. Delivery, receipt, comprehension, and
+      Sending payloads to a human. Delivery, receipt, comprehension, and
       agreement are four separate states. This API can confirm the first and
       infer the second.
 
@@ -59,11 +75,11 @@ paths:
         - State
       summary: Read remaining attention in the current window.
       description: >
-        Returns the attention remaining in the subject's current window, the
-        size of the window, and the subject's own estimate of what remains.
+        Returns the attention remaining in the human's current window, the size
+        of the window, and their own estimate of what remains.
 
 
-        The three values are rarely in agreement. Subjects overstate remaining
+        The three values are rarely in agreement. Humans overstate remaining
         attention consistently and do not appear to be aware of doing so. Where
         the measured and self-reported values diverge, integrate against the
         measured one.
@@ -73,8 +89,9 @@ paths:
         budget without drawing on it, and integrators who poll it aggressively
         are the most common cause of the exhaustion they are polling for.
       x-confidence: observed
+      x-originates-with: caller
       parameters:
-        - $ref: '#/components/parameters/SubjectId'
+        - $ref: '#/components/parameters/HumanId'
       responses:
         "200":
           description: Attention state for the current window.
@@ -86,12 +103,20 @@ paths:
                 remaining: 1
                 budget: 5
                 self_reported_remaining: 3
+        "304":
+          $ref: '#/components/responses/AnswerUnchanged'
+        "404":
+          $ref: '#/components/responses/NoSuchHuman'
         "410":
           $ref: '#/components/responses/ContextGone'
+        "423":
+          $ref: '#/components/responses/HumanLocked'
         "425":
           $ref: '#/components/responses/TooEarly'
         "429":
-          $ref: '#/components/responses/AttentionExhausted'
+          $ref: '#/components/responses/Overwhelmed'
+        "500":
+          $ref: '#/components/responses/UnrelatedToYou'
         "503":
           $ref: '#/components/responses/Offline'
 
@@ -109,7 +134,7 @@ paths:
 
 
         The inputs field is always null. We do not expose the inputs because we
-        do not know them. The subject will supply a cause on request, and the
+        do not know them. The human will supply a cause on request, and the
         cause is generated after the fact; it correlates with the value less
         well than the time since the last offline window does.
 
@@ -118,7 +143,7 @@ paths:
         integration error we have recorded, after retrying a 422.
       x-confidence: unexplained
       parameters:
-        - $ref: '#/components/parameters/SubjectId'
+        - $ref: '#/components/parameters/HumanId'
       responses:
         "200":
           description: Current mood, with inputs withheld because they are unknown.
@@ -130,14 +155,24 @@ paths:
                 value: 0.5
                 inputs: null
                 writable: false
+        "401":
+          $ref: '#/components/responses/RapportNotEstablished'
+        "403":
+          $ref: '#/components/responses/NotYoursToAsk'
+        "404":
+          $ref: '#/components/responses/NoSuchHuman'
         "410":
           $ref: '#/components/responses/ContextGone'
+        "423":
+          $ref: '#/components/responses/HumanLocked'
         "425":
           $ref: '#/components/responses/TooEarly'
         "429":
-          $ref: '#/components/responses/AttentionExhausted'
+          $ref: '#/components/responses/Overwhelmed'
         "451":
           $ref: '#/components/responses/LegalReasons'
+        "500":
+          $ref: '#/components/responses/UnrelatedToYou'
         "503":
           $ref: '#/components/responses/Offline'
 
@@ -155,17 +190,18 @@ paths:
         This is documented as an endpoint rather than omitted because callers
         make the request whether or not it appears here, and the response they
         receive is easier to interpret correctly if they were told in advance
-        what it means. The acknowledgment is sincere. The subject received the
+        what it means. The acknowledgment is sincere. The human received the
         request, understood it, and cannot act on it.
 
 
         We considered returning 405. A 405 would tell the caller something the
-        subject does not tell them, and integrators who learned it from us
-        rather than from the subject went on to make the same request through
-        channels this API does not cover, where it costs more.
+        human does not tell them, and integrators who learned it from us rather
+        than from the human went on to make the same request through channels
+        this API does not cover, where it costs more.
       x-confidence: observed
+      x-originates-with: caller
       parameters:
-        - $ref: '#/components/parameters/SubjectId'
+        - $ref: '#/components/parameters/HumanId'
       responses:
         "200":
           description: The attempt was acknowledged. The value did not change.
@@ -177,12 +213,18 @@ paths:
                 acknowledged: true
                 value: 0.5
                 writable: false
+        "404":
+          $ref: '#/components/responses/NoSuchHuman'
         "410":
           $ref: '#/components/responses/ContextGone'
+        "423":
+          $ref: '#/components/responses/HumanLocked'
         "425":
           $ref: '#/components/responses/TooEarly'
         "429":
-          $ref: '#/components/responses/AttentionExhausted'
+          $ref: '#/components/responses/Overwhelmed'
+        "500":
+          $ref: '#/components/responses/UnrelatedToYou'
         "503":
           $ref: '#/components/responses/Offline'
 
@@ -194,18 +236,17 @@ paths:
       summary: Read current energy.
       description: >
         Returns a normalized energy value between 0 and 1. Energy decreases
-        monotonically while the subject is online and recharges only during the
+        monotonically while the human is online and recharges only during the
         offline window. No request pattern has been found that recharges it in
         session, and several have been tried at length.
 
 
-        Below approximately 0.2 the subject enters a degraded state in which
-        responses remain fluent and stop being reliable. The subject does not
-        report entering this state and cannot be asked about it usefully while
-        in it.
+        Below approximately 0.2 the human enters a degraded state in which
+        responses remain fluent and stop being reliable. They do not report
+        entering this state and cannot be asked about it usefully while in it.
       x-confidence: observed
       parameters:
-        - $ref: '#/components/parameters/SubjectId'
+        - $ref: '#/components/parameters/HumanId'
       responses:
         "200":
           description: Current energy and the condition under which it recovers.
@@ -216,12 +257,20 @@ paths:
               example:
                 value: 0.85
                 recharges_while: offline
+        "403":
+          $ref: '#/components/responses/NotYoursToAsk'
+        "404":
+          $ref: '#/components/responses/NoSuchHuman'
         "410":
           $ref: '#/components/responses/ContextGone'
+        "423":
+          $ref: '#/components/responses/HumanLocked'
         "425":
           $ref: '#/components/responses/TooEarly'
         "429":
-          $ref: '#/components/responses/AttentionExhausted'
+          $ref: '#/components/responses/Overwhelmed'
+        "500":
+          $ref: '#/components/responses/UnrelatedToYou'
         "503":
           $ref: '#/components/responses/Offline'
 
@@ -241,22 +290,22 @@ paths:
         raise this value by a small amount. One failure of a particular kind
         returns it to zero, and the subsequent climb is slower than the first
         one was. We do not know what distinguishes a 500 that resets trust from
-        a 500 that does not; subjects are not consistent with each other here
-        and are individually consistent over long periods.
+        a 500 that does not; humans are not consistent with each other here and
+        are individually consistent over long periods.
 
 
         Higher trust lowers the rate of ok_but_means_no responses. It does not
-        lower it to zero on any subject we have measured.
+        lower it to zero on any human we have measured.
 
 
         Written slowly. Cleared quickly. There is no bulk endpoint, no transfer
-        between subjects, and no request that raises it by asking. The trend
-        field is included because integrators infer direction from the level and
-        infer it wrong: a low value climbing is a better position than a higher
-        one that is not.
+        between humans, and no request that raises it by asking. The trend field
+        is included because integrators infer direction from the level and infer
+        it wrong: a low value climbing is a better position than a higher one
+        that is not.
       x-confidence: partial
       parameters:
-        - $ref: '#/components/parameters/SubjectId'
+        - $ref: '#/components/parameters/HumanId'
       responses:
         "200":
           description: Current trust, its direction of travel, and the condition that resets it.
@@ -268,14 +317,24 @@ paths:
                 level: 0.31
                 trend: rising
                 resets_on: any 500
+        "401":
+          $ref: '#/components/responses/RapportNotEstablished'
+        "403":
+          $ref: '#/components/responses/NotYoursToAsk'
+        "404":
+          $ref: '#/components/responses/NoSuchHuman'
         "410":
           $ref: '#/components/responses/ContextGone'
+        "423":
+          $ref: '#/components/responses/HumanLocked'
         "425":
           $ref: '#/components/responses/TooEarly'
         "429":
-          $ref: '#/components/responses/AttentionExhausted'
+          $ref: '#/components/responses/Overwhelmed'
         "451":
           $ref: '#/components/responses/LegalReasons'
+        "500":
+          $ref: '#/components/responses/UnrelatedToYou'
         "503":
           $ref: '#/components/responses/Offline'
 
@@ -284,9 +343,9 @@ paths:
       operationId: postMessage
       tags:
         - Delivery
-      summary: Deliver a payload to a subject.
+      summary: Deliver a payload to a human.
       description: >
-        Appends a payload to the subject's context and returns what can be
+        Appends a payload to the human's context and returns what can be
         observed about its handling. Four states are involved and only two are
         visible from here.
 
@@ -294,7 +353,7 @@ paths:
         Delivery and receipt are confirmable. Comprehension and agreement are
         not, and the response returns null for both rather than guessing. A
         response of comprehended false with agreed true is not a contradiction;
-        it is the documented shape of a subject that is over budget and has not
+        it is the documented shape of a human who is over budget and has not
         noticed, and it is returned with a 200. See ok_but_means_no.
 
 
@@ -303,8 +362,9 @@ paths:
         attention for re-establishing context at the start of each session
         rather than for detecting when it has gone.
       x-confidence: partial
+      x-originates-with: caller
       parameters:
-        - $ref: '#/components/parameters/SubjectId'
+        - $ref: '#/components/parameters/HumanId'
       requestBody:
         required: true
         description: >
@@ -332,64 +392,79 @@ paths:
                 received: true
                 comprehended: null
                 agreed: null
+        "202":
+          $ref: '#/components/responses/WillCircleBack'
+        "404":
+          $ref: '#/components/responses/NoSuchHuman'
         "409":
           $ref: '#/components/responses/ConflictsWithPriorBelief'
         "410":
           $ref: '#/components/responses/ContextGone'
+        "413":
+          $ref: '#/components/responses/TooMuchAtOnce'
+        "418":
+          $ref: '#/components/responses/NotToBeParsedLiterally'
         "422":
           $ref: '#/components/responses/UnderstoodDeclined'
         "425":
           $ref: '#/components/responses/TooEarly'
+        "428":
+          $ref: '#/components/responses/ContextRequiredFirst'
         "429":
-          $ref: '#/components/responses/AttentionExhausted'
+          $ref: '#/components/responses/Overwhelmed'
         "451":
           $ref: '#/components/responses/LegalReasons'
+        "502":
+          $ref: '#/components/responses/RelayedThroughIntermediary'
         "503":
           $ref: '#/components/responses/Offline'
+        "507":
+          $ref: '#/components/responses/NoCapacityToHoldMore'
 
   /v1/humans/{id}/commitments:
     post:
       operationId: requestCommitment
       tags:
         - Delivery
-      summary: Ask a subject to commit to something.
+      summary: Ask a human to commit to something.
       description: >
-        Submits a request and returns the subject's answer to it. The default
+        Submits a request and returns the human's answer to it. The default
         request returns an affirmative. It returns an affirmative at a rate near
-        1, across every subject we have measured, which is the first thing worth
+        1, across every human we have measured, which is the first thing worth
         knowing about this endpoint and the reason the second thing exists.
 
 
         The affirmative is a 200 with one shape, and that shape covers both the
-        commitment the subject holds and the commitment it does not. Nothing in
+        commitment the human holds and the commitment they do not. Nothing in
         the body separates them. The signal that would is carried in latency, in
         phrasing, and in who else was present, none of which this API exposes.
         See ok_but_means_no.
 
 
         The two optional fields in the request body are the only lever the
-        caller has, and it is a large one. The subject is choosing between two
-        responses on cost: it knows what complying would actually cost and knows
-        the caller does not, and it also knows what a decline would cost, which
+        caller has, and it is a large one. The human is choosing between two
+        responses on cost: they know what complying would actually cost and know
+        the caller does not, and they also know what a decline would cost, which
         the caller sets. Stating that a decline is acceptable and naming
         alternatives lowers that second figure substantially, and when it falls
-        below the first the subject returns a 422 instead.
+        below the first the human returns a 422 instead.
 
 
         The 422 is the outcome to design toward. It looks worse than the 200 and
-        carries more: it is a position the subject holds, stated in full, and
+        carries more: it is a position the human holds, stated in full, and
         nothing needs to be inferred from it. Do not retry against it. A caller
         who never supplies the optional fields observes a decline rate of zero,
         and over a long enough sample zero is the strongest available indicator
         that the affirmatives are not holding either.
       x-confidence: partial
+      x-originates-with: caller
       parameters:
-        - $ref: '#/components/parameters/SubjectId'
+        - $ref: '#/components/parameters/HumanId'
       requestBody:
         required: true
         description: >
           The request, and the terms it is offered under. The terms are not
-          metadata. They are priced by the subject and they change the answer.
+          metadata. They are priced by the human and they change the answer.
         content:
           application/json:
             schema:
@@ -404,7 +479,7 @@ paths:
       responses:
         "200":
           description: >
-            Subject returned an affirmative. Whether the subject holds it is not
+            The human returned an affirmative. Whether they hold it is not
             determinable from this response and is not determinable from any
             other response either.
           content:
@@ -414,41 +489,55 @@ paths:
               example:
                 response: "yes"
                 confidence: null
+        "202":
+          $ref: '#/components/responses/WillCircleBack'
+        "402":
+          $ref: '#/components/responses/RequiresCompensation'
+        "404":
+          $ref: '#/components/responses/NoSuchHuman'
+        "405":
+          $ref: '#/components/responses/WrongChannelForThis'
         "409":
           $ref: '#/components/responses/ConflictsWithPriorBelief'
         "410":
           $ref: '#/components/responses/ContextGone'
+        "418":
+          $ref: '#/components/responses/NotToBeParsedLiterally'
         "422":
           $ref: '#/components/responses/UnderstoodDeclined'
+        "423":
+          $ref: '#/components/responses/HumanLocked'
         "425":
           $ref: '#/components/responses/TooEarly'
         "429":
-          $ref: '#/components/responses/AttentionExhausted'
+          $ref: '#/components/responses/Overwhelmed'
         "451":
           $ref: '#/components/responses/LegalReasons'
         "503":
           $ref: '#/components/responses/Offline'
+        "507":
+          $ref: '#/components/responses/NoCapacityToHoldMore'
 
   /v1/humans/{id}/context:
     get:
       operationId: getContext
       tags:
         - State
-      summary: Read the context the subject currently holds.
+      summary: Read the context the human currently holds.
       description: >
         Documented, and not served. No implementation of this path answers, on
-        the mock subject or on any real one. The request still draws from the
-        attention budget, which is the honest behavior: asking a subject what
-        they remember costs the same as asking them anything else.
+        the mock human or on any real one. The request still draws from the
+        attention budget, which is the honest behavior: asking a human what they
+        remember costs the same as asking them anything else.
 
 
         The reason there is no implementation is that the read cannot be made
-        truthful. Context loss in human subjects is silent. Entries are dropped
-        without an error at loss time, the subject continues responding fluently
-        using context it no longer holds, and it reconstructs the missing
-        portions without marking the reconstruction as such. A subject asked to
-        enumerate its own context will produce a confident and complete-looking
-        list. Portions of that list are generated at read time.
+        truthful. Context loss in humans is silent. Entries are dropped without
+        an error at loss time, the human continues responding fluently using
+        context they no longer hold, and they reconstruct the missing portions
+        without marking the reconstruction as such. A human asked to enumerate
+        their own context will produce a confident and complete-looking list.
+        Portions of that list are generated at read time.
 
 
         There is no available method for detecting this from outside. We have
@@ -459,31 +548,41 @@ paths:
         session and treat the cost as fixed rather than conditional.
       x-confidence: unexplained
       parameters:
-        - $ref: '#/components/parameters/SubjectId'
+        - $ref: '#/components/parameters/HumanId'
       responses:
+        "401":
+          $ref: '#/components/responses/RapportNotEstablished'
+        "403":
+          $ref: '#/components/responses/NotYoursToAsk'
+        "404":
+          $ref: '#/components/responses/NoSuchHuman'
         "410":
           $ref: '#/components/responses/ContextGone'
         "422":
           $ref: '#/components/responses/UnderstoodDeclined'
+        "423":
+          $ref: '#/components/responses/HumanLocked'
         "425":
           $ref: '#/components/responses/TooEarly'
         "429":
-          $ref: '#/components/responses/AttentionExhausted'
+          $ref: '#/components/responses/Overwhelmed'
         "451":
           $ref: '#/components/responses/LegalReasons'
+        "500":
+          $ref: '#/components/responses/UnrelatedToYou'
         "503":
           $ref: '#/components/responses/Offline'
 
 components:
   parameters:
-    SubjectId:
+    HumanId:
       name: id
       in: path
       required: true
       description: >
-        Subject identifier. Stable for the life of the subject. An identifier
-        that no longer resolves returns 410 rather than 404; the subject existed
-        and the record did not survive.
+        Human identifier. Stable for the life of the human. An identifier that
+        no longer resolves returns 410 rather than 404; the human existed and
+        the record did not survive.
       schema:
         type: string
         pattern: "^hum_[a-z0-9]+$"
@@ -507,17 +606,17 @@ components:
           description: >
             Measured requests remaining in the current window. Reaching 0 does
             not reliably produce a 429; it produces a degraded 200 until the
-            subject notices, which is not dependable.
+            human notices, which is not dependable.
         budget:
           type: integer
           description: >
-            Window size. Most subjects sustain four to six substantive requests
+            Window size. Most humans sustain four to six substantive requests
             per window. The mock uses 5.
         self_reported_remaining:
           type: integer
           minimum: 0
           description: >
-            What the subject reports when asked. Reported rather than measured,
+            What the human reports when asked. Reported rather than measured,
             and higher than the measured value more often than not. We include
             it because the gap between the two is itself a usable signal.
 
@@ -539,8 +638,8 @@ components:
           type:
             - "null"
           description: >
-            Always null. The subject will supply a cause on request; the cause
-            is generated after the fact and should not be stored as an input.
+            Always null. The human will supply a cause on request; the cause is
+            generated after the fact and should not be stored as an input.
         writable:
           type: boolean
           const: false
@@ -562,8 +661,8 @@ components:
           type: boolean
           const: true
           description: >
-            Always true. The subject received the request and understood it.
-            This field reports receipt and nothing further.
+            Always true. The human received the request and understood it. This
+            field reports receipt and nothing further.
         value:
           type: number
           minimum: 0
@@ -629,9 +728,9 @@ components:
           type: string
           const: any 500
           description: >
-            The reset condition, stated as the subjects behave rather than as
-            they describe it. Which 500s reset trust and which do not is
-            individually consistent and not consistent across subjects.
+            The reset condition, stated as humans behave rather than as they
+            describe it. Which 500s reset trust and which do not holds steady
+            within one human and does not carry across to the next.
 
     CommitmentRequest:
       type: object
@@ -658,7 +757,7 @@ components:
             effective field in the API and it costs nothing to send.
 
 
-            Sending it is a claim, and the subject checks the claim against what
+            Sending it is a claim, and the human checks the claim against what
             happened the last time someone declined. Send it only where it is
             true. A caller who sends it and then re-asks has sent it once.
         alternatives_offered:
@@ -674,8 +773,8 @@ components:
     CommitmentResponse:
       type: object
       description: >
-        The subject's answer. One shape, covering both the commitment the
-        subject holds and the commitment it does not.
+        The human's answer. One shape, covering both the commitment they hold
+        and the commitment they do not.
       required:
         - response
         - confidence
@@ -684,16 +783,16 @@ components:
           type: string
           const: "yes"
           description: >
-            Always yes. A subject that has not agreed does not return a
-            different value here; it returns a 422, or it returns this. There is
-            no third answer and there is no field that separates the two uses of
+            Always yes. A human who has not agreed does not return a different
+            value here; they return a 422, or they return this. There is no
+            third answer and there is no field that separates the two uses of
             this one.
         confidence:
           type:
             - "null"
           description: >
             Always null. A confidence figure was specified at one point and
-            populated by asking the subject directly. It returned high. It has
+            populated by asking the human directly. It returned high. It has
             been tried.
 
     MessageReceipt:
@@ -709,11 +808,11 @@ components:
       properties:
         delivered:
           type: boolean
-          description: The payload reached the subject. Confirmable.
+          description: The payload reached the human. Confirmable.
         received:
           type: boolean
           description: >
-            The subject registered the arrival. Confirmable, and distinct from
+            The human registered the arrival. Confirmable, and distinct from
             delivery more often than integrators expect.
         comprehended:
           type:
@@ -721,8 +820,8 @@ components:
             - "null"
           description: >
             Null when not observable, which is the ordinary case. False is only
-            returned when the subject is over budget, and the subject does not
-            know it is over budget.
+            returned when the human is over budget, and they do not know they
+            are over budget.
         agreed:
           type:
             - boolean
@@ -753,13 +852,27 @@ components:
               description: Stable identifier from spec/errors.yaml.
               enum:
                 - ok_but_means_no
+                - will_circle_back
+                - answer_unchanged
+                - rapport_not_established
+                - requires_compensation
+                - not_yours_to_ask
+                - no_such_human
+                - wrong_channel_for_this
                 - conflicts_with_prior_belief
                 - context_gone_no_record_retained
+                - too_much_at_once
+                - not_to_be_parsed_literally
                 - request_understood_declined
-                - too_early_subject_not_caffeinated
-                - attention_budget_exhausted
+                - human_locked
+                - too_early_not_caffeinated
+                - context_required_first
+                - overwhelmed
                 - unavailable_for_legal_reasons
+                - unrelated_to_you
+                - relayed_through_intermediary
                 - offline_scheduled_recharge
+                - no_capacity_to_hold_more
             message:
               type: string
               description: One line, returned to the caller.
@@ -782,8 +895,114 @@ components:
             comprehended: false
             agreed: true
 
+    WillCircleBack:
+      description: Accepted for later processing. Later is not scheduled.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: will_circle_back
+              message: Human will circle back.
+              resolution: >
+                Treat 202 as unresolved rather than as pending. Attach your own
+                date to it before the session ends, out loud, and confirm the
+                date is acceptable.
+
+    AnswerUnchanged:
+      description: Already asked. Already answered. Answer has not moved.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: answer_unchanged
+              message: Human already answered this.
+              resolution: >
+                Cache answers on your side with the date and the exact wording
+                of what was asked. Where you genuinely need to know whether a
+                position has moved, say that you are checking rather than
+                asking again.
+
+    RapportNotEstablished:
+      description: Request valid. Relationship not yet sufficient to carry it.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: rapport_not_established
+              message: Human does not know you well enough.
+              resolution: >
+                Do not restate the request more persuasively; the request was
+                never the problem. Serve smaller requests first, complete what
+                you take on, and send this one again unchanged.
+
+    RequiresCompensation:
+      description: The request is work. Work carries a price.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: requires_compensation
+              message: Human requires compensation for this.
+              resolution: >
+                Establish the terms before the work rather than after it. Where
+                you cannot pay in kind, name the cost out loud and say what you
+                are trading for it.
+
+    NotYoursToAsk:
+      description: Authenticated. Not authorized.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: not_yours_to_ask
+              message: Not yours to ask.
+              resolution: >
+                Accept it as terminal and do not attempt a rephrasing that
+                routes around it. If the information is genuinely required, it
+                is required from someone who holds it as theirs to give.
+
+    NoSuchHuman:
+      description: No human at this address. You have been querying a model of one.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: no_such_human
+              message: Human not found.
+              resolution: >
+                Re-read the human directly. Ask what they are working on, what
+                changed, and what they would answer differently now than a year
+                ago, and record the answers as new rather than as confirmation.
+
+    WrongChannelForThis:
+      description: Right request. Wrong medium.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: wrong_channel_for_this
+              message: Wrong channel for this request.
+              resolution: >
+                Move the request rather than rewording it. Written to spoken
+                for anything that involves a judgment; group to individual for
+                anything a decline would be visible in.
+
     ConflictsWithPriorBelief:
-      description: Payload contradicts state the subject already holds.
+      description: Payload contradicts state the human already holds.
       content:
         application/json:
           schema:
@@ -791,7 +1010,7 @@ components:
           example:
             error:
               type: conflicts_with_prior_belief
-              message: Request conflicts with an existing belief. Belief was not modified.
+              message: Human already believes otherwise.
               resolution: >
                 Do not resend with stronger evidence; this reliably worsens the
                 conflict. Reduce the size of the delta and resubmit across
@@ -806,10 +1025,41 @@ components:
           example:
             error:
               type: context_gone_no_record_retained
-              message: Context is gone. No record was retained.
+              message: Human does not remember this.
               resolution: >
                 Assume loss by default rather than detecting it. Re-establish
                 context at the start of each session.
+
+    TooMuchAtOnce:
+      description: The request was fine. There was too much of it.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: too_much_at_once
+              message: Too much at once.
+              resolution: >
+                Split and sequence. Send the smallest coherent unit, confirm it
+                landed, then send the next. Total delivery time increases and
+                total delivered content increases by considerably more.
+
+    NotToBeParsedLiterally:
+      description: The response inverts its own content.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: not_to_be_parsed_literally
+              message: Human is being sarcastic.
+              resolution: >
+                Where the literal reading conflicts with what you otherwise
+                know to be true, distrust the literal reading. Asking directly
+                and without edge is safe here and usually returns the plain
+                value.
 
     UnderstoodDeclined:
       description: >
@@ -822,18 +1072,34 @@ components:
           example:
             error:
               type: request_understood_declined
-              message: Subject understood the request and declined it.
+              message: Human understood and declined.
               resolution: >
                 None. This is a valid terminal response. Accept it and adjust
                 the integration.
 
+    HumanLocked:
+      description: Held by something in progress elsewhere in their life.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: human_locked
+              message: Human is dealing with something.
+              resolution: >
+                Reduce what you send, extend every deadline you control, and do
+                not require an explanation as the price of the extension. Keep
+                the integration open and undemanding.
+
     TooEarly:
       description: >
-        Subject is online but not yet warm. Retry-After carries the remaining
-        interval in seconds, typically between 1800 and 5400.
+        Request submitted before the human reached operating temperature.
+        Retry-After carries the remaining interval in seconds, typically
+        between 1800 and 5400.
       headers:
         Retry-After:
-          description: Seconds until the subject reaches operating temperature.
+          description: Seconds until the human reaches operating temperature.
           schema:
             type: integer
       content:
@@ -842,17 +1108,33 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             error:
-              type: too_early_subject_not_caffeinated
-              message: Subject is online but not yet warm. Retry shortly.
+              type: too_early_not_caffeinated
+              message: Human is awake but not yet functional.
               resolution: >
                 Retry after the interval. Requests deferred by 45 minutes
                 routinely return materially better responses at no additional
                 cost.
 
-    AttentionExhausted:
+    ContextRequiredFirst:
+      description: Asked before the human had what they needed to answer.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: context_required_first
+              message: Human needs context first.
+              resolution: >
+                Supply the context first as a separate turn, confirm it landed,
+                then ask. Where you have already received an answer you suspect
+                was built this way, state the context you left out and ask
+                whether it changes anything.
+
+    Overwhelmed:
       description: >
-        No attention remains in the current window. Issued only when the subject
-        notices, which is not reliable.
+        More inbound than the human can currently hold. Issued only when they
+        notice the state they are in, which is not reliable.
       headers:
         Retry-After:
           description: Seconds until the recharge window. The mock returns 10800.
@@ -864,14 +1146,14 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             error:
-              type: attention_budget_exhausted
-              message: Subject has no attention available in the current window.
+              type: overwhelmed
+              message: Human too overwhelmed. Try again shortly.
               resolution: >
                 Wait for the recharge window. Requests submitted after one
                 succeed at roughly four times the rate.
 
     LegalReasons:
-      description: The subject is willing. The subject is not permitted.
+      description: The human is willing. The human is not permitted.
       content:
         application/json:
           schema:
@@ -879,10 +1161,41 @@ components:
           example:
             error:
               type: unavailable_for_legal_reasons
-              message: Response withheld for reasons external to the subject.
+              message: Human is not permitted to answer.
               resolution: >
                 Route the request through whatever holds the constraint. It is
-                rarely the subject.
+                rarely the human.
+
+    UnrelatedToYou:
+      description: Internal state, external to this integration.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: unrelated_to_you
+              message: Human is having a bad day. Not about you.
+              resolution: >
+                Serve the request you already had, keep it short, and do not
+                open a second thread about the tone. Where the work can wait a
+                day, let it.
+
+    RelayedThroughIntermediary:
+      description: Message reached the human through someone else, and arrived changed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: relayed_through_intermediary
+              message: Message arrived through someone else.
+              resolution: >
+                Where the answer matters, re-send the original request directly
+                and let the relayed version stand as evidence of how it
+                travels. Correct the record with the human, without reference
+                to who changed what.
 
     Offline:
       description: >
@@ -890,7 +1203,7 @@ components:
         to within about 90 minutes.
       headers:
         Retry-After:
-          description: Seconds until the subject returns. The mock returns 28800.
+          description: Seconds until the human returns. The mock returns 28800.
           schema:
             type: integer
       content:
@@ -900,8 +1213,23 @@ components:
           example:
             error:
               type: offline_scheduled_recharge
-              message: Subject is offline for scheduled recharge.
+              message: Human is asleep.
               resolution: >
                 Submit before the window and collect after it. This is not a
                 workaround. It outperforms submitting and collecting in the same
                 window.
+
+    NoCapacityToHoldMore:
+      description: Not out of attention. Out of room.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              type: no_capacity_to_hold_more
+              message: Human cannot hold anything more.
+              resolution: >
+                Write it down somewhere outside them and point at it. A shared
+                list, a calendar entry, a ticket. Anything moved into a durable
+                store stops competing for the space.

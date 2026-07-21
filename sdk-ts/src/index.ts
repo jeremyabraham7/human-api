@@ -5,8 +5,8 @@
  * do about the behaviors that make this API expensive, and an SDK that appears
  * to handle them would be worse than one that does not. What it does instead is
  * type the hazards: values whose freshness is unknowable are marked unknowable,
- * affirmative responses are kept separate from agreement, and options no
- * subject honors are documented as such rather than quietly dropped.
+ * affirmative responses are kept separate from agreement, and options no human
+ * honors are documented as such rather than quietly dropped.
  *
  * Every method costs one unit of attention. There is no method that does not.
  */
@@ -29,8 +29,8 @@ import {
   type DeliveryReceipt,
   type EnergyReading,
   type MoodReading,
+  type HumanId,
   type PossiblyStale,
-  type SubjectId,
   type TrustReading,
   type TrustTrend,
 } from "./types.js";
@@ -44,12 +44,12 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 export interface ClientOptions {
   /** Defaults to `http://localhost:8080`, where the mock server listens. */
   readonly baseUrl?: string;
-  /** Override the transport. Everything else about the subject is unmockable. */
+  /** Override the transport. Everything else about a human is unmockable. */
   readonly fetch?: FetchLike;
   /**
    * Milliseconds to wait before abandoning the request.
    *
-   * Aborts the client's wait only. It does not abort the subject, who will
+   * Aborts the client's wait only. It does not abort the human, who will
    * continue processing the request and may respond to it hours later, through
    * a different channel, unprompted. Those responses are frequently the better
    * ones and this client has no way to collect them.
@@ -68,14 +68,14 @@ export interface ClientOptions {
   readonly retries?: 0;
 }
 
-/** Options accepted by {@link SubjectClient.send}. */
+/** Options accepted by {@link HumanClient.send}. */
 export interface SendOptions {
   /**
    * Marks the request as urgent.
    *
-   * Typed `never` because no subject has been observed to honor it, and
-   * because subjects who receive it in sequence begin honoring it less. There
-   * is no value that can be passed here.
+   * Typed `never` because no human has been observed to honor it, and because
+   * humans who receive it in sequence begin honoring it less. There is no value
+   * that can be passed here.
    */
   readonly priority?: never;
   /**
@@ -85,11 +85,11 @@ export interface SendOptions {
   readonly timeout?: number;
 }
 
-/** Options accepted by {@link SubjectClient.requestCommitment}. */
+/** Options accepted by {@link HumanClient.requestCommitment}. */
 export interface CommitmentOptions extends CommitmentTerms {
   /**
    * Per-request override of {@link ClientOptions.timeout}. Bounds the client's
-   * wait and nothing else. A commitment the subject is still deciding on is not
+   * wait and nothing else. A commitment they are still deciding on is not
    * cancelled by giving up on the connection.
    */
   readonly timeout?: number;
@@ -140,42 +140,42 @@ function parseRetryAfter(response: Response): number | undefined {
 }
 
 /**
- * A client for one subject.
+ * A client for one human.
  *
- * Instances are cheap and hold no session. The subject holds the session, and
+ * Instances are cheap and hold no session. The human holds the session, and
  * holds it less well than you would expect.
  */
-export class SubjectClient {
-  readonly id: SubjectId;
+export class HumanClient {
+  readonly id: HumanId;
   #client: HumanApi;
   #requestsIssued = 0;
 
-  constructor(client: HumanApi, id: SubjectId) {
+  constructor(client: HumanApi, id: HumanId) {
     this.#client = client;
     this.id = id;
   }
 
   /**
-   * Requests this client has issued to this subject.
+   * Requests this client has issued to this human.
    *
    * A local count of requests sent, not of attention consumed. The two diverge:
    * requests refused during the offline window cost nothing, requests served
-   * while the subject is warming cost the same as any other, and attention is
-   * also spent on things this client did not send. Treat it as a floor.
+   * while they are warming cost the same as any other, and attention is also
+   * spent on things this client did not send. Treat it as a floor.
    */
   get requestsIssued(): number {
     return this.#requestsIssued;
   }
 
   /**
-   * Reads the subject's remaining attention.
+   * Reads the human's remaining attention.
    *
    * Costs one unit of attention, which is deducted before the value is read, so
    * the figure returned already accounts for the cost of asking.
    *
-   * @throws {AttentionBudgetExhaustedError} When the window is spent and the
-   * subject has noticed. When the window is spent and the subject has not
-   * noticed, this returns normally with a degraded payload instead.
+   * @throws {OverwhelmedError} When the window is spent and they have noticed.
+   * When the window is spent and they have not noticed, this returns normally
+   * with a degraded payload instead.
    */
   async attention(): Promise<PossiblyStale<AttentionReport>> {
     const wire = await this.#get<WireAttention>("attention");
@@ -187,7 +187,7 @@ export class SubjectClient {
   }
 
   /**
-   * Reads the subject's mood.
+   * Reads the human's mood.
    *
    * Read-only at the type level because it is read-only in fact. Mood modifies
    * the response of every other endpoint, which makes it the most useful value
@@ -205,10 +205,10 @@ export class SubjectClient {
   }
 
   /**
-   * Reads the subject's energy.
+   * Reads the human's energy.
    *
-   * Falls monotonically while the subject is online, including as a result of
-   * this call. It recovers only during the offline window.
+   * Falls monotonically while they are online, including as a result of this
+   * call. It recovers only during the offline window.
    */
   async energy(): Promise<PossiblyStale<EnergyReading>> {
     const wire = await this.#get<WireEnergy>("energy");
@@ -219,7 +219,7 @@ export class SubjectClient {
   }
 
   /**
-   * Reads the subject's trust in this integration.
+   * Reads the human's trust in this integration.
    *
    * Slow to rise and not gradual on the way down. Worth reading before a
    * request you cannot afford to have answered with `ok_but_means_no`, and
@@ -235,7 +235,7 @@ export class SubjectClient {
   }
 
   /**
-   * Delivers a message to the subject.
+   * Delivers a message to the human.
    *
    * Confirms delivery and receipt. It does not confirm comprehension, and it
    * cannot confirm agreement: the `agreed` field on the receipt is an
@@ -265,20 +265,20 @@ export class SubjectClient {
   }
 
   /**
-   * Asks the subject to commit to something.
+   * Asks the human to commit to something.
    *
    * Returns a {@link CommitmentOutcome} rather than throwing on the 422,
    * because the 422 is not a failure here. It is the outcome worth having: a
-   * position the subject holds, stated in full, carrying a
+   * position the human holds, stated in full, carrying a
    * {@link Declination} you can act on without corroborating anything. The 200
    * carries an {@link Affirmative} and nothing else, and the difference between
    * the two is the difference between this endpoint working and not.
    *
    * Which one you get is mostly up to you. {@link CommitmentTerms} sets what a
-   * decline costs the subject, and the subject returns the decline when that
-   * figure falls below what complying would actually cost — a figure you cannot
-   * read and it can. Sending neither term is the same as pricing the decline at
-   * full, and a caller who does that observes a decline rate of zero.
+   * decline costs them, and the decline comes back when that figure falls below
+   * what complying would actually cost — a figure you cannot read and they can.
+   * Sending neither term is the same as pricing the decline at full, and a
+   * caller who does that observes a decline rate of zero.
    *
    * Every other documented failure still throws.
    */
@@ -328,7 +328,7 @@ export class SubjectClient {
     init: RequestInit & { timeout?: number | undefined },
   ): Promise<T> {
     this.#requestsIssued += 1;
-    return this.#client.call<T>(`/v1/humans/${this.id}/${path}`, init, { subjectId: this.id });
+    return this.#client.call<T>(`/v1/humans/${this.id}/${path}`, init, { humanId: this.id });
   }
 }
 
@@ -337,7 +337,7 @@ export class SubjectClient {
  *
  * ```ts
  * const api = new HumanApi();
- * const subject = api.subject("hum_01");
+ * const human = api.human("hum_01");
  * ```
  */
 export class HumanApi {
@@ -352,22 +352,21 @@ export class HumanApi {
   }
 
   /**
-   * Returns a client scoped to one subject.
+   * Returns a client scoped to one human.
    *
-   * Does not verify that the subject exists. Verification would cost a unit of
-   * attention from a subject you have not yet decided to contact.
+   * Does not verify that they exist. Verification would cost a unit of
+   * attention from someone you have not yet decided to contact.
    */
-  subject(id: SubjectId): SubjectClient {
-    return new SubjectClient(this, id);
+  human(id: HumanId): HumanClient {
+    return new HumanClient(this, id);
   }
 
   /**
    * Issues a request and returns the raw response without inspecting it.
    *
    * The escape hatch. It does not raise typed errors, which makes it the only
-   * way to read a status code directly, and it draws from the subject's
-   * attention exactly as the typed methods do. The subject does not know which
-   * method you called.
+   * way to read a status code directly, and it draws from the human's attention
+   * exactly as the typed methods do. They do not know which method you called.
    */
   async raw(path: string, init: RequestInit & { timeout?: number | undefined } = {}): Promise<Response> {
     const { timeout, ...rest } = init;
@@ -394,7 +393,7 @@ export class HumanApi {
    * is one. The response that means no is well-formed, correctly statused, and
    * indistinguishable from the response that means yes.
    *
-   * @internal Used by {@link SubjectClient}. Stable, but the typed methods are
+   * @internal Used by {@link HumanClient}. Stable, but the typed methods are
    * the supported surface.
    */
   async call<T>(

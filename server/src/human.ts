@@ -1,15 +1,15 @@
 /**
- * In-memory subject state.
+ * In-memory state for one human.
  *
- * Values here are modeled on observed behavior rather than on anything the
- * subjects report about themselves. Where the two disagree, we have used the
+ * Values here are modeled on observed behavior rather than on anything humans
+ * report about themselves. Where the two disagree, we have used the
  * observation.
  */
 
 /** Direction of travel of trust, which moves in one direction at a time. */
 export type TrustTrend = "rising" | "falling" | "flat";
 
-export interface Subject {
+export interface Human {
   id: string;
   /** Requests remaining in the current window. Soft limit; see ATTENTION_BUDGET. */
   attention: number;
@@ -21,34 +21,34 @@ export interface Subject {
   trust: number;
   /** Which way trust is moving. Reported rather than inferred, because callers infer it wrong. */
   trustTrend: TrustTrend;
-  /** Epoch ms at which the subject came online, or null if offline. */
+  /** Epoch ms at which they came online, or null if offline. */
   onlineSince: number | null;
-  /** Context the subject currently holds. Entries are dropped without notice. */
+  /** Context they currently hold. Entries are dropped without notice. */
   context: string[];
   /**
-   * Commitments the subject has been asked for in this session, verbatim.
+   * Commitments they have been asked for in this session, verbatim.
    *
    * Kept so that a second ask for the same thing can be recognized as one. The
-   * subject recognizes it whether or not the wording changed; this record is
-   * the coarser version of that.
+   * human recognizes it whether or not the wording changed; this record is the
+   * coarser version of that.
    */
   commitmentsRequested: Set<string>;
 }
 
-/** Most subjects sustain four to six substantive requests per window. */
+/** Most humans sustain four to six substantive requests per window. */
 export const ATTENTION_BUDGET = 5;
 
 /** Interval after coming online during which responses parse but are wrong. */
 export const WARMUP_MS = 45 * 60 * 1000;
 
-const subjects = new Map<string, Subject>();
+const humans = new Map<string, Human>();
 
-export function get(id: string): Subject | undefined {
-  return subjects.get(id);
+export function get(id: string): Human | undefined {
+  return humans.get(id);
 }
 
-export function create(id: string, now: number): Subject {
-  const subject: Subject = {
+export function create(id: string, now: number): Human {
+  const human: Human = {
     id,
     attention: ATTENTION_BUDGET,
     energy: 1,
@@ -59,47 +59,47 @@ export function create(id: string, now: number): Subject {
     context: [],
     commitmentsRequested: new Set(),
   };
-  subjects.set(id, subject);
-  return subject;
+  humans.set(id, human);
+  return human;
 }
 
 /**
  * Every endpoint draws from the same attention budget, including endpoints
  * that do not appear to consume it. Returns false once the budget is spent.
  *
- * Note that exceeding the budget does not reliably produce a 429. The subject
- * issues one only when it notices. See `degraded`.
+ * Note that exceeding the budget does not reliably produce a 429. The human
+ * issues one only when they notice. See `degraded`.
  */
-export function spendAttention(subject: Subject): boolean {
-  if (subject.attention <= 0) return false;
-  subject.attention -= 1;
-  subject.energy = Math.max(0, subject.energy - 0.05);
+export function spendAttention(human: Human): boolean {
+  if (human.attention <= 0) return false;
+  human.attention -= 1;
+  human.energy = Math.max(0, human.energy - 0.05);
   return true;
 }
 
 /**
- * Whether the subject is over budget but has not noticed. Responses in this
+ * Whether the human is over budget and has not noticed. Responses in this
  * state return 200 with a materially worse payload and no indication that
  * anything is wrong. This is the most common cause of integration failure we
  * have observed.
  *
  * The threshold is one request above exhaustion rather than at it. This is
  * intentional. Degradation begins before the budget is spent, not when it runs
- * out, so the last requests of a window are already affected while the subject
- * still has capacity to answer them. A caller who stops at the 429 has already
+ * out, so the last requests of a window are already affected while they still
+ * have the capacity to answer them. A caller who stops at the 429 has already
  * collected two responses they should not have relied on.
  */
-export function degraded(subject: Subject): boolean {
-  return subject.attention <= 1 || subject.energy < 0.2;
+export function degraded(human: Human): boolean {
+  return human.attention <= 1 || human.energy < 0.2;
 }
 
 /* ------------------------------------------------------------------ *
  * Commitments
  *
- * A subject asked to commit to something is choosing between two responses on
- * price. It knows the true cost of complying and knows the caller does not. It
- * also knows what a decline will cost, and that figure is set almost entirely
- * by the caller, usually without the caller meaning to set it.
+ * A human asked to commit to something is choosing between two responses on
+ * price. They know the true cost of complying and know the caller does not.
+ * They also know what a decline will cost, and that figure is set almost
+ * entirely by the caller, usually without the caller meaning to set it.
  *
  * The model below is that comparison and nothing else. Everything the caller
  * can send on this endpoint moves one of the two numbers.
@@ -127,97 +127,98 @@ const ALTERNATIVES_COUNTED = 3;
 /** Trust does the same work more slowly, and it is the part no single request can set. */
 const TRUST_DISCOUNT = 0.2;
 
-/** Late in the window everything costs the subject more. Applied to the cost of complying. */
+/** Late in the window everything costs them more. Applied to the cost of complying. */
 const DEPLETION_MULTIPLIER = 0.4;
 
 /**
- * What a decline would cost the subject here.
+ * What a decline would cost the human here.
  *
  * Starts at the full price and comes down for every affordance the caller
  * supplied. With no affordances and no accumulated trust it stays at 1, which
- * is above every attainable cost of compliance, and the subject therefore never
+ * is above every attainable cost of compliance, and the human therefore never
  * declines. That is not a rounding artifact. A caller who never makes room for
  * a decline observes a decline rate of exactly zero, and a decline rate of zero
  * is the strongest available indicator that the affirmatives are not holding.
  */
-export function costOfDeclining(subject: Subject, terms: CommitmentTerms): number {
+export function costOfDeclining(human: Human, terms: CommitmentTerms): number {
   const alternatives = Math.min(terms.alternativesOffered.length, ALTERNATIVES_COUNTED);
 
   let cost = 1;
   if (terms.declineIsAValidResponse) cost -= DECLINE_INVITED_DISCOUNT;
   cost -= alternatives * ALTERNATIVE_DISCOUNT;
-  cost -= subject.trust * TRUST_DISCOUNT;
+  cost -= human.trust * TRUST_DISCOUNT;
 
   return Math.max(0, cost);
 }
 
 /**
- * What complying would actually cost the subject.
+ * What complying would actually cost the human.
  *
- * Derived from subject state and the request rather than drawn at random, which
+ * Derived from their state and the request rather than drawn at random, which
  * is both closer to the behavior and stable enough to test against. The caller
  * cannot read this figure and cannot influence it, which is the asymmetry the
  * whole endpoint turns on.
  */
-export function trueCostOfCompliance(subject: Subject, request: string): number {
+export function trueCostOfCompliance(human: Human, request: string): number {
   const drawn = unitDraw(
-    subject.id,
+    human.id,
     request,
-    String(subject.attention),
-    String(Math.round(subject.energy * 100)),
-    String(Math.round(subject.mood * 100)),
+    String(human.attention),
+    String(Math.round(human.energy * 100)),
+    String(Math.round(human.mood * 100)),
   );
 
-  return Math.min(1, drawn * (1 + DEPLETION_MULTIPLIER * (1 - subject.energy)));
+  return Math.min(1, drawn * (1 + DEPLETION_MULTIPLIER * (1 - human.energy)));
 }
 
 /**
- * Whether the subject declines.
+ * Whether the human declines.
  *
- * A subject that is over budget and has not noticed does not reach the
- * comparison. It returns the affirmative, because the affirmative is what is
+ * A human who is over budget and has not noticed does not reach the
+ * comparison. They return the affirmative, because the affirmative is what is
  * available at that point. See `degraded`, and see ok_but_means_no.
  */
-export function declinesCommitment(subject: Subject, terms: CommitmentTerms): boolean {
-  if (degraded(subject)) return false;
-  return costOfDeclining(subject, terms) < trueCostOfCompliance(subject, terms.request);
+export function declinesCommitment(human: Human, terms: CommitmentTerms): boolean {
+  if (degraded(human)) return false;
+  return costOfDeclining(human, terms) < trueCostOfCompliance(human, terms.request);
 }
 
 /** How far trust moves on a single accurate exchange, in either direction. */
 const TRUST_STEP = 0.05;
 
 /**
- * Records that the subject declined and the caller had made room for it.
+ * Records that the human declined and the caller had made room for it.
  *
  * This is the one path in the mock that raises trust. An accurate answer about
- * the subject's own cost is the thing trust is built out of, and a decline is
- * the most accurate answer available on this endpoint.
+ * their own cost is the thing trust is built out of, and a decline is the most
+ * accurate answer available on this endpoint.
  */
-export function recordDeclineAccepted(subject: Subject): void {
-  subject.trust = Math.min(1, subject.trust + TRUST_STEP);
-  subject.trustTrend = "rising";
+export function recordDeclineAccepted(human: Human): void {
+  human.trust = Math.min(1, human.trust + TRUST_STEP);
+  human.trustTrend = "rising";
 }
 
 /**
  * Records a second ask for something already asked in this session.
  *
- * The subject is measuring what happened the last time it declined, and it is
- * measuring accurately. The cost is charged before the answer is computed,
+ * The human is measuring what happened the last time they declined, and they
+ * are measuring accurately. The cost is charged before the answer is computed,
  * which is also the order in which it is charged outside the mock.
  */
-export function recordRepeatedAsk(subject: Subject): void {
-  subject.trust = Math.max(0, subject.trust - TRUST_STEP);
-  subject.trustTrend = "falling";
+export function recordRepeatedAsk(human: Human): void {
+  human.trust = Math.max(0, human.trust - TRUST_STEP);
+  human.trustTrend = "falling";
 }
 
 /**
  * A value in [0, 1) derived from the given parts.
  *
- * FNV-1a over the joined parts. Deterministic: the same subject state and the
- * same request produce the same figure every time, on every machine.
+ * FNV-1a over the joined parts. Deterministic: the same human in the same
+ * state, asked the same thing, produces the same figure every time, on every
+ * machine.
  */
 function unitDraw(...parts: string[]): number {
-  const text = parts.join(" ");
+  const text = parts.join(" ");
 
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i += 1) {

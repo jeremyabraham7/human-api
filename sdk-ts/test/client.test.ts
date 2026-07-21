@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  AttentionBudgetExhaustedError,
+  OverwhelmedError,
   ContextGoneNoRecordRetainedError,
   HumanApi,
   HumanApiError,
   OfflineScheduledRechargeError,
   RequestUnderstoodDeclinedError,
-  TooEarlySubjectNotCaffeinatedError,
+  TooEarlyNotCaffeinatedError,
   UnrecognizedResponseError,
   assertActuallyAgreed,
   assumeCurrent,
@@ -39,29 +39,29 @@ beforeEach(() => {
   api = new HumanApi({ baseUrl: "http://localhost:8080", fetch: transport as unknown as FetchLike });
 });
 
-/** A subject that is online, warm, and has attention remaining. */
-function subject() {
-  return api.subject("hum_01");
+/** A human who is online, warm, and has attention remaining. */
+function human() {
+  return api.human("hum_01");
 }
 
-describe("reading subject state", () => {
+describe("reading state", () => {
   it("reports the attention remaining in the current window", async () => {
     transport.mockResolvedValueOnce(
       json(200, { remaining: 3, budget: 5, self_reported_remaining: 3 }),
     );
 
-    const report = assumeCurrent(await subject().attention());
+    const report = assumeCurrent(await human().attention());
 
     expect(report.remaining).toBe(3);
     expect(report.budget).toBe(5);
   });
 
-  it("keeps the subject's own estimate of its attention apart from the measurement", async () => {
+  it("keeps their own estimate of their attention apart from the measurement", async () => {
     transport.mockResolvedValueOnce(
       json(200, { remaining: 1, budget: 5, self_reported_remaining: 3 }),
     );
 
-    const report = assumeCurrent(await subject().attention());
+    const report = assumeCurrent(await human().attention());
 
     expect(report.selfReportedRemaining).toBe(3);
     expect(report.selfReportedRemaining).toBeGreaterThan(report.remaining);
@@ -70,7 +70,7 @@ describe("reading subject state", () => {
   it("reports mood as not writable", async () => {
     transport.mockResolvedValueOnce(json(200, { value: 0.5, inputs: null, writable: false }));
 
-    const mood = assumeCurrent(await subject().mood());
+    const mood = assumeCurrent(await human().mood());
 
     expect(mood.writable).toBe(false);
   });
@@ -78,7 +78,7 @@ describe("reading subject state", () => {
   it("does not report the inputs to mood, which are not known", async () => {
     transport.mockResolvedValueOnce(json(200, { value: 0.2, inputs: null, writable: false }));
 
-    const mood = assumeCurrent(await subject().mood());
+    const mood = assumeCurrent(await human().mood());
 
     expect(mood.inputs).toBeNull();
   });
@@ -86,7 +86,7 @@ describe("reading subject state", () => {
   it("reports that energy recharges only offline", async () => {
     transport.mockResolvedValueOnce(json(200, { value: 0.35, recharges_while: "offline" }));
 
-    const energy = assumeCurrent(await subject().energy());
+    const energy = assumeCurrent(await human().energy());
 
     expect(energy.value).toBe(0.35);
     expect(energy.rechargesWhile).toBe("offline");
@@ -97,7 +97,7 @@ describe("reading subject state", () => {
       json(200, { level: 0.4, trend: "flat", resets_on: "any 500" }),
     );
 
-    const trust = assumeCurrent(await subject().trust());
+    const trust = assumeCurrent(await human().trust());
 
     expect(trust.level).toBe(0.4);
     expect(trust.resetsOn).toBe("any 500");
@@ -108,7 +108,7 @@ describe("reading subject state", () => {
       json(200, { level: 0.31, trend: "rising", resets_on: "any 500" }),
     );
 
-    const trust = assumeCurrent(await subject().trust());
+    const trust = assumeCurrent(await human().trust());
 
     expect(trust.trend).toBe("rising");
   });
@@ -116,7 +116,7 @@ describe("reading subject state", () => {
   it("does not expose a read without narrowing it first", async () => {
     transport.mockResolvedValueOnce(json(200, { value: 0.5, inputs: null, writable: false }));
 
-    const reading = await subject().mood();
+    const reading = await human().mood();
 
     // @ts-expect-error The value was accurate when observed. Narrow with assumeCurrent().
     const direct: MoodReading = reading;
@@ -134,7 +134,7 @@ describe("attention as the binding constraint", () => {
       .mockResolvedValueOnce(json(200, { level: 0.1, trend: "flat", resets_on: "any 500" }))
       .mockResolvedValueOnce(json(200, { remaining: 1, budget: 5, self_reported_remaining: 3 }));
 
-    const hum = subject();
+    const hum = human();
     await hum.mood();
     await hum.energy();
     await hum.trust();
@@ -149,8 +149,8 @@ describe("attention as the binding constraint", () => {
       json(
         429,
         errorBody(
-          "attention_budget_exhausted",
-          "Subject has no attention available in the current window.",
+          "overwhelmed",
+          "Human too overwhelmed. Try again shortly.",
           "Wait for the recharge window.",
         ),
         { "Retry-After": "10800" },
@@ -167,32 +167,32 @@ describe("attention as the binding constraint", () => {
       json(
         429,
         errorBody(
-          "attention_budget_exhausted",
-          "Subject has no attention available in the current window.",
+          "overwhelmed",
+          "Human too overwhelmed. Try again shortly.",
           "Wait for the recharge window.",
         ),
         { "Retry-After": "10800" },
       ),
     );
 
-    const error = await subject()
+    const error = await human()
       .mood()
       .catch((e: unknown) => e);
 
-    expect(error).toBeInstanceOf(AttentionBudgetExhaustedError);
+    expect(error).toBeInstanceOf(OverwhelmedError);
     expect(isHumanApiError(error)).toBe(true);
-    expect((error as AttentionBudgetExhaustedError).status).toBe(429);
-    expect((error as AttentionBudgetExhaustedError).resolution).toContain("recharge window");
-    expect((error as AttentionBudgetExhaustedError).retryAfterSeconds).toBe(10800);
-    expect((error as AttentionBudgetExhaustedError).subjectId).toBe("hum_01");
+    expect((error as OverwhelmedError).status).toBe(429);
+    expect((error as OverwhelmedError).resolution).toContain("recharge window");
+    expect((error as OverwhelmedError).retryAfterSeconds).toBe(10800);
+    expect((error as OverwhelmedError).humanId).toBe("hum_01");
   });
 
-  it("returns 200 with a degraded payload when the subject has not noticed", async () => {
+  it("returns 200 with a degraded payload when they have not noticed", async () => {
     transport.mockResolvedValueOnce(
       json(200, { delivered: true, received: true, comprehended: false, agreed: true }),
     );
 
-    const receipt = await subject().send("the deploy is at four");
+    const receipt = await human().send("the deploy is at four");
 
     expect(receipt.delivered).toBe(true);
     expect(receipt.comprehended).toBe(false);
@@ -201,25 +201,25 @@ describe("attention as the binding constraint", () => {
 });
 
 describe("documented failures", () => {
-  it("returns 425 while the subject is online and not yet warm", async () => {
+  it("returns 425 while they are online and not yet warm", async () => {
     transport.mockResolvedValueOnce(
       json(
         425,
         errorBody(
-          "too_early_subject_not_caffeinated",
-          "Subject is online but not yet warm. Retry shortly.",
+          "too_early_not_caffeinated",
+          "Human is awake but not yet functional.",
           "Retry after the interval.",
         ),
         { "Retry-After": "2700" },
       ),
     );
 
-    const error = await subject()
+    const error = await human()
       .attention()
       .catch((e: unknown) => e);
 
-    expect(error).toBeInstanceOf(TooEarlySubjectNotCaffeinatedError);
-    expect((error as TooEarlySubjectNotCaffeinatedError).retryAfterSeconds).toBe(2700);
+    expect(error).toBeInstanceOf(TooEarlyNotCaffeinatedError);
+    expect((error as TooEarlyNotCaffeinatedError).retryAfterSeconds).toBe(2700);
   });
 
   it("returns 503 for the scheduled offline window", async () => {
@@ -228,14 +228,14 @@ describe("documented failures", () => {
         503,
         errorBody(
           "offline_scheduled_recharge",
-          "Subject is offline for scheduled recharge.",
+          "Human is asleep.",
           "Submit before the window and collect after it.",
         ),
         { "Retry-After": "28800" },
       ),
     );
 
-    const error = await subject()
+    const error = await human()
       .mood()
       .catch((e: unknown) => e);
 
@@ -244,20 +244,20 @@ describe("documented failures", () => {
     expect((error as OfflineScheduledRechargeError).confidence).toBe("unexplained");
   });
 
-  it("returns 410 for a subject whose context is gone", async () => {
+  it("returns 410 for a human whose context is gone", async () => {
     transport.mockResolvedValueOnce(
       json(
         410,
         errorBody(
           "context_gone_no_record_retained",
-          "Context is gone. No record was retained.",
+          "Human does not remember this.",
           "Assume loss by default rather than detecting it.",
         ),
       ),
     );
 
     const error = await api
-      .subject("hum_99")
+      .human("hum_99")
       .mood()
       .catch((e: unknown) => e);
 
@@ -271,13 +271,13 @@ describe("documented failures", () => {
         422,
         errorBody(
           "request_understood_declined",
-          "Subject understood the request and declined it.",
+          "Human understood and declined.",
           "None. This is a valid terminal response.",
         ),
       ),
     );
 
-    const error = await subject()
+    const error = await human()
       .send("please take this on as well")
       .catch((e: unknown) => e);
 
@@ -289,7 +289,7 @@ describe("documented failures", () => {
   it("reports undocumented responses instead of mapping them to the nearest documented one", async () => {
     transport.mockResolvedValueOnce(new Response("not json", { status: 418 }));
 
-    const error = await subject()
+    const error = await human()
       .trust()
       .catch((e: unknown) => e);
 
@@ -304,13 +304,13 @@ describe("documented failures", () => {
         409,
         errorBody(
           "conflicts_with_prior_belief",
-          "Request conflicts with an existing belief. Belief was not modified.",
+          "Human already believes otherwise.",
           "Reduce the size of the delta.",
         ),
       ),
     );
 
-    const error = await subject()
+    const error = await human()
       .send("the migration ran last week, not last month")
       .catch((e: unknown) => e);
 
@@ -327,7 +327,7 @@ describe("delivering a message", () => {
       json(200, { delivered: true, received: true, comprehended: null, agreed: null }),
     );
 
-    await subject().send("standup moved to nine");
+    await human().send("standup moved to nine");
 
     const [url, init] = transport.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("http://localhost:8080/v1/humans/hum_01/messages");
@@ -340,7 +340,7 @@ describe("delivering a message", () => {
       json(200, { delivered: true, received: true, comprehended: null, agreed: null }),
     );
 
-    const receipt = await subject().send("standup moved to nine");
+    const receipt = await human().send("standup moved to nine");
 
     expect(receipt.received).toBe(true);
     expect(receipt.comprehended).toBeNull();
@@ -352,7 +352,7 @@ describe("delivering a message", () => {
       json(200, { delivered: true, received: true, comprehended: null, agreed: null }),
     );
 
-    const receipt = await subject().send("standup moved to nine");
+    const receipt = await human().send("standup moved to nine");
 
     expect(receipt.transportLatencyMs).toBeGreaterThanOrEqual(0);
   });
@@ -361,7 +361,7 @@ describe("delivering a message", () => {
 describe("affirmative responses", () => {
   const considered: OutOfBandSignals = {
     responseLatencyMs: 1_400,
-    observedByOtherSubjects: false,
+    observedByOtherHumans: false,
     restatedInOwnTerms: true,
   };
 
@@ -369,7 +369,7 @@ describe("affirmative responses", () => {
     transport.mockResolvedValueOnce(
       json(200, { delivered: true, received: true, comprehended: true, agreed: true }),
     );
-    return subject().send("we are moving the launch to Friday");
+    return human().send("we are moving the launch to Friday");
   }
 
   it("does not permit an affirmative response to stand in for agreement", async () => {
@@ -393,15 +393,15 @@ describe("affirmative responses", () => {
     expect(assertActuallyAgreed(receipt.agreed, { ...considered, responseLatencyMs: 90 })).toBeNull();
   });
 
-  it("declines to establish agreement given in front of other subjects", async () => {
+  it("declines to establish agreement given in front of other humans", async () => {
     const receipt = await affirmativeReceipt();
 
     expect(
-      assertActuallyAgreed(receipt.agreed, { ...considered, observedByOtherSubjects: true }),
+      assertActuallyAgreed(receipt.agreed, { ...considered, observedByOtherHumans: true }),
     ).toBeNull();
   });
 
-  it("declines to establish agreement the subject did not restate in its own terms", async () => {
+  it("declines to establish agreement they did not restate in their own terms", async () => {
     const receipt = await affirmativeReceipt();
 
     expect(assertActuallyAgreed(receipt.agreed, { ...considered, restatedInOwnTerms: false })).toBeNull();
@@ -415,7 +415,7 @@ describe("affirmative responses", () => {
 describe("requesting a commitment", () => {
   const considered: OutOfBandSignals = {
     responseLatencyMs: 1_400,
-    observedByOtherSubjects: false,
+    observedByOtherHumans: false,
     restatedInOwnTerms: true,
   };
 
@@ -431,7 +431,7 @@ describe("requesting a commitment", () => {
         422,
         errorBody(
           "request_understood_declined",
-          "Subject understood the request and declined it.",
+          "Human understood and declined.",
           "None. This is a valid terminal response.",
         ),
       ),
@@ -441,7 +441,7 @@ describe("requesting a commitment", () => {
   it("sends the request and the terms it is offered under", async () => {
     affirmative();
 
-    await subject().requestCommitment("Can you have this by Thursday?", {
+    await human().requestCommitment("Can you have this by Thursday?", {
       declineIsAValidResponse: true,
       alternativesOffered: ["next Tuesday", "reduced scope", "reassign"],
     });
@@ -459,7 +459,7 @@ describe("requesting a commitment", () => {
   it("prices the decline at full when no terms are supplied", async () => {
     affirmative();
 
-    await subject().requestCommitment("Can you have this by Thursday?");
+    await human().requestCommitment("Can you have this by Thursday?");
 
     const [, init] = transport.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual({
@@ -472,7 +472,7 @@ describe("requesting a commitment", () => {
   it("returns the affirmative without a confidence, because there is not one", async () => {
     affirmative();
 
-    const outcome = await subject().requestCommitment("Can you have this by Thursday?");
+    const outcome = await human().requestCommitment("Can you have this by Thursday?");
 
     expect(outcome.outcome).toBe("affirmed");
     if (outcome.outcome !== "affirmed") return;
@@ -483,7 +483,7 @@ describe("requesting a commitment", () => {
   it("does not permit the affirmative to stand in for agreement", async () => {
     affirmative();
 
-    const outcome = await subject().requestCommitment("Can you have this by Thursday?");
+    const outcome = await human().requestCommitment("Can you have this by Thursday?");
 
     expect(outcome.outcome).toBe("affirmed");
     if (outcome.outcome !== "affirmed") return;
@@ -497,23 +497,23 @@ describe("requesting a commitment", () => {
   it("does not establish a position from an affirmative with nothing observed", async () => {
     affirmative();
 
-    const outcome = await subject().requestCommitment("Can you have this by Thursday?");
+    const outcome = await human().requestCommitment("Can you have this by Thursday?");
 
     expect(heldPosition(outcome, null)).toBeNull();
   });
 
-  it("does not establish a position from an affirmative given in front of other subjects", async () => {
+  it("does not establish a position from an affirmative given in front of other humans", async () => {
     affirmative();
 
-    const outcome = await subject().requestCommitment("Can you have this by Thursday?");
+    const outcome = await human().requestCommitment("Can you have this by Thursday?");
 
-    expect(heldPosition(outcome, { ...considered, observedByOtherSubjects: true })).toBeNull();
+    expect(heldPosition(outcome, { ...considered, observedByOtherHumans: true })).toBeNull();
   });
 
   it("establishes a position from an affirmative when every signal is present", async () => {
     affirmative();
 
-    const outcome = await subject().requestCommitment("Can you have this by Thursday?");
+    const outcome = await human().requestCommitment("Can you have this by Thursday?");
 
     expect(heldPosition(outcome, considered)).toBe(true);
   });
@@ -521,7 +521,7 @@ describe("requesting a commitment", () => {
   it("returns the 422 as an outcome rather than raising it", async () => {
     declined();
 
-    const outcome = await subject().requestCommitment("Can you have this by Thursday?", {
+    const outcome = await human().requestCommitment("Can you have this by Thursday?", {
       declineIsAValidResponse: true,
       alternativesOffered: ["next Tuesday"],
     });
@@ -536,7 +536,7 @@ describe("requesting a commitment", () => {
   it("takes the decline as a position without asking what was observed", async () => {
     declined();
 
-    const outcome = await subject().requestCommitment("Can you have this by Thursday?", {
+    const outcome = await human().requestCommitment("Can you have this by Thursday?", {
       declineIsAValidResponse: true,
     });
 
@@ -548,7 +548,7 @@ describe("requesting a commitment", () => {
   it("issues no further request against a decline", async () => {
     declined();
 
-    const hum = subject();
+    const hum = human();
     await hum.requestCommitment("Can you have this by Thursday?", {
       declineIsAValidResponse: true,
     });
@@ -563,14 +563,14 @@ describe("requesting a commitment", () => {
         503,
         errorBody(
           "offline_scheduled_recharge",
-          "Subject is offline for scheduled recharge.",
+          "Human is asleep.",
           "Submit before the window and collect after it.",
         ),
         { "Retry-After": "28800" },
       ),
     );
 
-    const error = await subject()
+    const error = await human()
       .requestCommitment("Can you have this by Thursday?")
       .catch((e: unknown) => e);
 
@@ -588,13 +588,13 @@ describe("client options", () => {
       timeout: 10,
     });
 
-    await expect(timed.subject("hum_01").mood()).rejects.toThrow("aborted");
+    await expect(timed.human("hum_01").mood()).rejects.toThrow("aborted");
   });
 
   it("issues one request per call", async () => {
     transport.mockResolvedValueOnce(json(200, { level: 0.5, trend: "flat", resets_on: "any 500" }));
 
-    await subject().trust();
+    await human().trust();
 
     expect(transport).toHaveBeenCalledTimes(1);
   });

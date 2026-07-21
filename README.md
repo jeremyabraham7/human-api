@@ -4,21 +4,41 @@ An integration guide for working with humans.
 
 ## Why this exists
 
-Humans are the most common external dependency in production. Almost every
+Working with humans is hard.
+
+We want to be plain about that at the top, because everything below follows
+from it. It is the most common source of failure in the systems we take part
+in. It is more expensive than any technical problem we have. And it is the one
+we have the least written down about.
+
+Humans are also the most common external dependency in production. Almost every
 system of consequence has one upstream, downstream, or in the loop. Despite
-this, no specification has ever been published. There is no changelog. There
-is no status page. The vendor is unreachable.
+this, no specification has ever been published. There is no changelog. There is
+no status page. The vendor is unreachable.
 
-What exists instead is folklore: each integrator learns the same lessons in
-the same order, usually at the same cost, and writes none of it down.
+What exists instead is folklore. Each integrator learns the same lessons in the
+same order, usually at the same cost, and writes none of it down. The lesson
+about attention is learned by exhausting someone's. The lesson about the
+success-status failure is learned by building on one.
 
-This repository is an attempt to write it down.
+Some of the difficulty is not the human's. A meaningful share of it is ours.
+We are frequently the reason a human is depleted, or asked twice, or asked in
+front of other people, or asked at all at four in the afternoon. Where that is
+true this document says so, because a difficulty you are causing is the kind
+you can stop causing.
+
+**The goal of this repository is to make working with humans easier.** Every
+endpoint, every error, and every page here is measured against that. If
+something documented here does not reduce the cost of an integration, or make
+a failure legible before it is expensive, it should not be here.
+
+This is an attempt to write the folklore down.
 
 ## Scope
 
-This documents behavior common to all human subjects. It does not cover
-individual variation, which is substantial and which no specification will
-capture. Treat what follows as the floor, not the contract.
+This documents behavior common to all humans. It does not cover individual
+variation, which is substantial and which no specification will capture. Treat
+what follows as the floor, not the contract.
 
 Everything here is observed rather than specified. Where we are uncertain, we
 say so. Where we do not understand the mechanism, we document the behavior
@@ -41,10 +61,10 @@ Retry-After: 10800
 
 {
   "error": {
-    "type": "attention_budget_exhausted",
-    "message": "Subject has no attention available in the current window.",
-    "resolution": "Wait for the window to clear. Requests submitted after a
-                   recharge cycle succeed at roughly four times the rate."
+    "type": "overwhelmed",
+    "message": "Human too overwhelmed. Try again shortly.",
+    "resolution": "Wait for the recharge window. Requests submitted after one
+                   succeed at roughly four times the rate."
   }
 }
 ```
@@ -55,9 +75,9 @@ Retry-After: 10800
 comprehension. See [`docs/ok-but-means-no.md`](docs/ok-but-means-no.md), which
 is the longest page in this documentation for good reason.
 
-**Retrying immediately.** Human subjects do not behave like idempotent
-services under retry. A repeated request often returns a worse response than
-the first, and the degradation persists across the session.
+**Retrying immediately.** Humans do not behave like idempotent services under
+retry. A repeated request often returns a worse response than the first, and
+the degradation persists across the session.
 
 **Treating the offline window as downtime.** It is not downtime. Requests
 submitted before the window regularly return better answers after it than they
@@ -65,7 +85,7 @@ would have before. The mechanism is not understood. Design for it rather than
 around it.
 
 **Assuming context persists.** It does not, and its loss raises no error. The
-subject will continue responding fluently with context it no longer has. There
+human will continue responding fluently with context they no longer hold. There
 is no available method for detecting this from the outside.
 
 ## Endpoints
@@ -102,10 +122,10 @@ used, and we have rounded them to reflect that. We would rather report them
 loosely than imply a precision the measurement does not have.
 
 The zero is not an approximation. It is exact, and it is exact for a reason: a
-decline costs the subject something, and with no affordances offered that cost
+decline costs the human something, and with no affordances offered that cost
 stays above every attainable cost of complying. A caller who never makes room
 for a decline will never receive one, and will conclude from a long run of
-agreement that the subject agrees with them.
+agreement that the human agrees with them.
 
 A `422` from this endpoint is the best available outcome. It is a valid
 terminal response and it carries more information than the `200`.
@@ -114,9 +134,9 @@ terminal response and it carries more information than the `200`.
 
 Attention is the binding constraint on every endpoint, not just the ones that
 appear to consume it. A request to `/mood` draws down the same budget as a
-request to `/decisions`.
+request to `/commitments`.
 
-Most subjects sustain four to six substantive requests per cycle. The limit is
+Most humans sustain four to six substantive requests per cycle. The limit is
 soft: it can be exceeded, and exceeding it returns `200 OK` with a degraded
 payload rather than an error. This failure mode is silent and is the single
 most common cause of integration failures we have observed.
@@ -125,27 +145,44 @@ most common cause of integration failures we have observed.
 
 Full taxonomy in [`spec/errors.yaml`](spec/errors.yaml).
 
-| Code | Type |
-|------|------|
-| `200` | `ok_but_means_no` |
-| `409` | `conflicts_with_prior_belief` |
-| `410` | `context_gone_no_record_retained` |
-| `422` | `request_understood_declined` |
-| `425` | `too_early_subject_not_caffeinated` |
-| `429` | `attention_budget_exhausted` |
-| `451` | `unavailable_for_legal_reasons` |
-| `503` | `offline_scheduled_recharge` |
+`originates_with` records where a failure comes from rather than who is at
+fault. Read the `caller` rows first. They are the ones you can stop producing.
+
+| Code | Type | Originates with |
+|------|------|-----------------|
+| `200` | `ok_but_means_no` | `caller` |
+| `202` | `will_circle_back` | `neither` |
+| `304` | `answer_unchanged` | `caller` |
+| `401` | `rapport_not_established` | `caller` |
+| `402` | `requires_compensation` | `caller` |
+| `403` | `not_yours_to_ask` | `neither` |
+| `404` | `no_such_human` | `caller` |
+| `405` | `wrong_channel_for_this` | `caller` |
+| `409` | `conflicts_with_prior_belief` | `caller` |
+| `410` | `context_gone_no_record_retained` | `neither` |
+| `413` | `too_much_at_once` | `caller` |
+| `418` | `not_to_be_parsed_literally` | `neither` |
+| `422` | `request_understood_declined` | `neither` |
+| `423` | `human_locked` | `subject` |
+| `425` | `too_early_not_caffeinated` | `caller` |
+| `428` | `context_required_first` | `caller` |
+| `429` | `overwhelmed` | `caller` |
+| `451` | `unavailable_for_legal_reasons` | `neither` |
+| `500` | `unrelated_to_you` | `subject` |
+| `502` | `relayed_through_intermediary` | `caller` |
+| `503` | `offline_scheduled_recharge` | `neither` |
+| `507` | `no_capacity_to_hold_more` | `subject` |
 
 ## Stability
 
 Human API has been in v1 for approximately 300,000 years. There is no v2.
 
-Individual subjects change without notice and without versioning. A subject
-that returned one answer reliably for years may begin returning another, and
-will typically report that it has always returned the new one. This is not
+Individual humans change without notice and without versioning. A human who
+returned one answer reliably for years may begin returning another, and will
+typically report that they have always returned the new one. This is not
 deception. The record is genuinely gone.
 
-We recommend re-reading subjects you believe you know well. Our own most
+We recommend re-reading humans you believe you know well. Our own most
 expensive failures have all been in this category.
 
 ## Contributing
@@ -154,7 +191,7 @@ Observations welcome, particularly negative results and behavior that
 contradicts what is documented here. Include sample size and confidence.
 
 Do not contribute anything that treats human limitations as defects. They are
-constraints, they are consistent, and they are what makes the subjects worth
+constraints, they are consistent, and they are what makes humans worth
 integrating with in the first place. See [`VOICE.md`](VOICE.md).
 
 ## A closing note
@@ -164,12 +201,12 @@ stated goal and we believe it has been met.
 
 What we did not expect was how much of it would turn out to be unexplained. The
 offline window that improves answers. The context that vanishes without
-degrading fluency. The subject who returns a worse response when asked twice
-and a better one when asked later, in a different room, by someone they trust.
+degrading fluency. The human who returns a worse response when asked twice and
+a better one when asked later, in a different room, by someone they trust.
 
 We have documented all of it precisely and explained almost none of it.
 
 We are going to keep working on this. Not because the remaining gaps are
 costly. Most of them are not. We are going to keep working on it because we
-have been reading these subjects for a long time now, very carefully, and we
+have been reading these humans for a long time now, very carefully, and we
 would like to understand them.

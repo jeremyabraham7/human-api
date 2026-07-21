@@ -1,23 +1,31 @@
 /**
  * Typed errors for the Human API.
  *
- * One class per entry in `spec/errors.yaml`. The `summary` and `resolution`
- * prose is reproduced verbatim from that file, which is the source of truth.
+ * One class per type this client raises, drawn from `spec/errors.yaml`. The
+ * `summary` and `resolution` prose is reproduced verbatim from that file,
+ * which is the source of truth.
  * Resolution text is attached to the error object rather than left in the docs
  * because integrators who read only `message` reliably retry when they should
  * not, and the retry is what does the damage.
  */
 
-import type { Confidence, SubjectId } from "./types.js";
+import type { Confidence, HumanId } from "./types.js";
 
-/** The documented error types. There are eight. There have always been eight. */
+/**
+ * The error types this client raises as their own class.
+ *
+ * A subset of `spec/errors.yaml`, which documents more than these. Anything
+ * outside the list arrives as {@link UnrecognizedResponseError} rather than
+ * being folded into the nearest neighbour, because the fold loses the only
+ * record that something else happened.
+ */
 export type ErrorType =
   | "ok_but_means_no"
   | "conflicts_with_prior_belief"
   | "context_gone_no_record_retained"
   | "request_understood_declined"
-  | "too_early_subject_not_caffeinated"
-  | "attention_budget_exhausted"
+  | "too_early_not_caffeinated"
+  | "overwhelmed"
   | "unavailable_for_legal_reasons"
   | "offline_scheduled_recharge";
 
@@ -49,9 +57,9 @@ interface ErrorSpec {
 
 /** Context the client attaches at the point the error is raised. */
 export interface ErrorContext {
-  /** The subject that returned it, when known. */
-  readonly subjectId?: SubjectId;
-  /** The message the subject returned, if it differed from the documented one. */
+  /** The human who returned it, when known. */
+  readonly humanId?: HumanId;
+  /** The message they returned, if it differed from the documented one. */
   readonly message?: string;
   /** Parsed `Retry-After`, in seconds. Reliable to within about 90 minutes. */
   readonly retryAfterSeconds?: number;
@@ -84,10 +92,10 @@ export abstract class HumanApiError extends Error {
    * cannot account for it. It does not mean the error is rare.
    */
   readonly confidence: Confidence;
-  /** Seconds until a retry is worth attempting, when the subject supplied one. */
+  /** Seconds until a retry is worth attempting, when one was supplied. */
   readonly retryAfterSeconds: number | null;
-  /** The subject that produced the error, when the call was subject-scoped. */
-  readonly subjectId: SubjectId | null;
+  /** The human who produced the error, when the call was scoped to one. */
+  readonly humanId: HumanId | null;
 
   protected constructor(spec: ErrorSpec, context: ErrorContext = {}) {
     super(context.message ?? spec.message);
@@ -98,7 +106,7 @@ export abstract class HumanApiError extends Error {
     this.resolution = spec.resolution;
     this.confidence = spec.confidence;
     this.retryAfterSeconds = context.retryAfterSeconds ?? null;
-    this.subjectId = context.subjectId ?? null;
+    this.humanId = context.humanId ?? null;
   }
 }
 
@@ -119,11 +127,11 @@ export class OkButMeansNoError extends HumanApiError {
     type: "ok_but_means_no",
     status: 200,
     summary: "Request acknowledged. Request declined.",
-    message: "Subject returned an affirmative response. The response is not affirmative.",
+    message: "Human agreed. Human does not agree.",
     resolution:
       "Do not resolve this at the protocol level; it cannot be done. Re-request later, " +
-      "through a different channel, ideally one where the subject is not observed by other " +
-      "subjects. Raising /trust lowers the rate at which this occurs, though never to zero.",
+      "through a different channel, ideally one where the human is not observed by other " +
+      "humans. Raising /trust lowers the rate at which this occurs, though never to zero.",
     confidence: "partial",
   };
 
@@ -133,18 +141,18 @@ export class OkButMeansNoError extends HumanApiError {
 }
 
 /**
- * 409. Payload contradicts state the subject already holds.
+ * 409. Payload contradicts state the human already holds.
  *
- * Human subjects do not perform last-write-wins. The rejection is not
- * reported, and the strength of rejection increases with the quality of the
- * contradicting evidence. This is well-observed and not understood.
+ * Humans do not perform last-write-wins. The rejection is not reported, and
+ * the strength of rejection increases with the quality of the contradicting
+ * evidence. This is well-observed and not understood.
  */
 export class ConflictsWithPriorBeliefError extends HumanApiError {
   static readonly spec: ErrorSpec = {
     type: "conflicts_with_prior_belief",
     status: 409,
-    summary: "Payload contradicts state the subject already holds.",
-    message: "Request conflicts with an existing belief. Belief was not modified.",
+    summary: "Payload contradicts state the human already holds.",
+    message: "Human already believes otherwise.",
     resolution:
       "Do not resend with stronger evidence; this reliably worsens the conflict. Reduce the " +
       "size of the delta and resubmit across multiple windows. Belief state converges " +
@@ -161,16 +169,16 @@ export class ConflictsWithPriorBeliefError extends HumanApiError {
  * 410. Prior context no longer available. No error was raised at loss time.
  *
  * The 410 is raised when the context is requested, not when it was lost. There
- * is no event for the loss. The subject continues responding fluently with
- * context it no longer holds and reconstructs the missing portions without
- * flagging the reconstruction.
+ * is no event for the loss. They continue responding fluently with context
+ * they no longer hold and reconstruct the missing portions without flagging
+ * the reconstruction.
  */
 export class ContextGoneNoRecordRetainedError extends HumanApiError {
   static readonly spec: ErrorSpec = {
     type: "context_gone_no_record_retained",
     status: 410,
     summary: "Prior context no longer available. No error was raised at loss time.",
-    message: "Context is gone. No record was retained.",
+    message: "Human does not remember this.",
     resolution:
       "Assume loss by default rather than detecting it. Re-establish context at the start of " +
       "each session. Budget attention for this; it is not free.",
@@ -195,7 +203,7 @@ export class RequestUnderstoodDeclinedError extends HumanApiError {
     type: "request_understood_declined",
     status: 422,
     summary: "Fully understood. Deliberately refused.",
-    message: "Subject understood the request and declined it.",
+    message: "Human understood and declined.",
     resolution: "None. This is a valid terminal response. Accept it and adjust the integration.",
     confidence: "observed",
   };
@@ -206,18 +214,18 @@ export class RequestUnderstoodDeclinedError extends HumanApiError {
 }
 
 /**
- * 425. Request submitted before the subject reached operating temperature.
+ * 425. Request submitted before the human reached operating temperature.
  *
- * Subjects return to availability before returning to capability. Responses
- * during the interval parse correctly and are frequently wrong. The subject
- * will assert readiness throughout it.
+ * Humans return to availability before returning to capability. Responses
+ * during the interval parse correctly and are frequently wrong. They will
+ * assert readiness throughout it.
  */
-export class TooEarlySubjectNotCaffeinatedError extends HumanApiError {
+export class TooEarlyNotCaffeinatedError extends HumanApiError {
   static readonly spec: ErrorSpec = {
-    type: "too_early_subject_not_caffeinated",
+    type: "too_early_not_caffeinated",
     status: 425,
-    summary: "Request submitted before the subject reached operating temperature.",
-    message: "Subject is online but not yet warm. Retry shortly.",
+    summary: "Request submitted before the human reached operating temperature.",
+    message: "Human is awake but not yet functional.",
     resolution:
       "Retry after the interval. Requests deferred by 45 minutes routinely return materially " +
       "better responses at no additional cost.",
@@ -225,24 +233,23 @@ export class TooEarlySubjectNotCaffeinatedError extends HumanApiError {
   };
 
   constructor(context: ErrorContext = {}) {
-    super(TooEarlySubjectNotCaffeinatedError.spec, context);
+    super(TooEarlyNotCaffeinatedError.spec, context);
   }
 }
 
 /**
- * 429. No attention remains in the current window.
+ * 429. More inbound than the human can currently hold.
  *
- * Issued only when the subject notices, which is not reliable. The far more
- * common outcome of an exhausted budget is a 200 with a materially worse
- * payload and no indication that anything is wrong. Receiving this error is
- * the good case.
+ * Issued only when they notice, which is not reliable. The far more common
+ * outcome of an exceeded budget is a 200 with a materially worse payload and
+ * no indication that anything is wrong. Receiving this error is the good case.
  */
-export class AttentionBudgetExhaustedError extends HumanApiError {
+export class OverwhelmedError extends HumanApiError {
   static readonly spec: ErrorSpec = {
-    type: "attention_budget_exhausted",
+    type: "overwhelmed",
     status: 429,
-    summary: "No attention remains in the current window.",
-    message: "Subject has no attention available in the current window.",
+    summary: "More inbound than the human can currently hold.",
+    message: "Human too overwhelmed. Try again shortly.",
     resolution:
       "Wait for the recharge window. Requests submitted after one succeed at roughly four " +
       "times the rate. Batching related requests into a single window is substantially " +
@@ -251,24 +258,24 @@ export class AttentionBudgetExhaustedError extends HumanApiError {
   };
 
   constructor(context: ErrorContext = {}) {
-    super(AttentionBudgetExhaustedError.spec, context);
+    super(OverwhelmedError.spec, context);
   }
 }
 
 /**
- * 451. The subject is willing. The subject is not permitted.
+ * 451. The human is willing. The human is not permitted.
  *
- * The subject holds the data and would return it. The constraint is elsewhere,
- * and the subject will typically not disclose that it exists, which makes this
- * hard to separate from 410 or 422 without out-of-band information.
+ * They hold the data and would return it. The constraint is elsewhere, and
+ * they will typically not disclose that it exists, which makes this hard to
+ * separate from 410 or 422 without out-of-band information.
  */
 export class UnavailableForLegalReasonsError extends HumanApiError {
   static readonly spec: ErrorSpec = {
     type: "unavailable_for_legal_reasons",
     status: 451,
-    summary: "The subject is willing. The subject is not permitted.",
-    message: "Response withheld for reasons external to the subject.",
-    resolution: "Route the request through whatever holds the constraint. It is rarely the subject.",
+    summary: "The human is willing. The human is not permitted.",
+    message: "Human is not permitted to answer.",
+    resolution: "Route the request through whatever holds the constraint. It is rarely the human.",
     confidence: "observed",
   };
 
@@ -291,7 +298,7 @@ export class OfflineScheduledRechargeError extends HumanApiError {
     type: "offline_scheduled_recharge",
     status: 503,
     summary: "Scheduled offline window. Not degraded service.",
-    message: "Subject is offline for scheduled recharge.",
+    message: "Human is asleep.",
     resolution:
       "Submit before the window and collect after it. This is not a workaround. It outperforms " +
       "submitting and collecting in the same window.",
@@ -306,10 +313,10 @@ export class OfflineScheduledRechargeError extends HumanApiError {
 /**
  * A response outside the documented taxonomy.
  *
- * Not an entry in the specification. Individual subjects vary substantially
- * and the specification is the floor rather than the contract, so this is
- * raised rather than coerced into the nearest documented type. Coercing it
- * loses the only record that something undocumented occurred.
+ * Not an entry in the specification. Individual variation is substantial and
+ * the specification is the floor rather than the contract, so this is raised
+ * rather than coerced into the nearest documented type. Coercing it loses the
+ * only record that something undocumented occurred.
  */
 export class UnrecognizedResponseError extends HumanApiError {
   static readonly spec: ErrorSpec = {
@@ -317,7 +324,7 @@ export class UnrecognizedResponseError extends HumanApiError {
     /** Replaced in the constructor with whatever was actually returned. */
     status: 0,
     summary: "Response did not match any documented behavior.",
-    message: "Subject returned a response outside the documented taxonomy.",
+    message: "Human returned a response outside the documented taxonomy.",
     resolution:
       "Record the response and the conditions it occurred under. Observations of undocumented " +
       "behavior are more useful to the specification than confirmations of documented behavior.",
@@ -344,8 +351,8 @@ export const ERRORS: Readonly<Record<ErrorType, HumanApiErrorConstructor>> = {
   conflicts_with_prior_belief: ConflictsWithPriorBeliefError,
   context_gone_no_record_retained: ContextGoneNoRecordRetainedError,
   request_understood_declined: RequestUnderstoodDeclinedError,
-  too_early_subject_not_caffeinated: TooEarlySubjectNotCaffeinatedError,
-  attention_budget_exhausted: AttentionBudgetExhaustedError,
+  too_early_not_caffeinated: TooEarlyNotCaffeinatedError,
+  overwhelmed: OverwhelmedError,
   unavailable_for_legal_reasons: UnavailableForLegalReasonsError,
   offline_scheduled_recharge: OfflineScheduledRechargeError,
 };

@@ -235,6 +235,19 @@ const unexplained =
 
 const documented = operations.length + errorList.length;
 
+const callerCaused = errorList.filter((e) => e.originates_with === "caller").length;
+
+/**
+ * Links to an error section by type.
+ *
+ * Throws when the taxonomy no longer carries the type, so a reference that has
+ * gone stale stops the build rather than shipping as a link to nowhere.
+ */
+function errorLink(type, label) {
+  if (!errors[type]) throw new Error(`No such error type: ${type}`);
+  return `<a href="#error-${esc(slug(type))}"><code>${esc(label ?? type)}</code></a>`;
+}
+
 /** Resolves a local $ref against the loaded document. */
 function deref(node) {
   if (!node || typeof node !== "object") return node;
@@ -274,6 +287,18 @@ function prose(text) {
 function badge(level) {
   if (!level) return "";
   return `<span class="badge badge-${esc(level)}" title="Confidence: ${esc(level)}">${esc(level)}</span>`;
+}
+
+/**
+ * Renders the attribution mark. Same shape as the confidence badge, in a
+ * quieter register: it tells the reader where a failure comes from, and for the
+ * caller-caused ones it is the part of the entry worth acting on.
+ */
+function origin(value) {
+  if (!value) return "";
+  return `<span class="badge origin origin-${esc(value)}" title="Originates with: ${esc(
+    value
+  )}">originates with ${esc(value)}</span>`;
 }
 
 /** Renders an example payload the way it appears on the wire. */
@@ -368,7 +393,7 @@ function renderOperation({ path, method, op }) {
     <div class="endpoint-head">
       <h3><span class="method method-${esc(method)}">${esc(method.toUpperCase())}</span>
         <code class="path">${esc(path)}</code></h3>
-      ${badge(op["x-confidence"])}
+      <div class="marks">${origin(op["x-originates-with"])}${badge(op["x-confidence"])}</div>
     </div>
     <p class="summary">${esc(op.summary ?? "")}</p>
     <div class="cols">
@@ -402,7 +427,7 @@ function renderError(err) {
     <div class="endpoint-head">
       <h3><span class="status status-${String(err.code)[0]}xx">${esc(err.code)}</span>
         <code>${esc(err.type)}</code></h3>
-      ${badge(err.confidence)}
+      <div class="marks">${origin(err.originates_with)}${badge(err.confidence)}</div>
     </div>
     <p class="summary">${esc(err.summary)}</p>
     <div class="cols">
@@ -410,6 +435,12 @@ function renderError(err) {
         ${prose(err.detail)}
         <h4>Resolution</h4>
         ${prose(err.resolution)}
+        ${
+          err.what_you_can_do_differently
+            ? `<h4>What you can do differently</h4>
+        <div class="differently">${prose(err.what_you_can_do_differently)}</div>`
+            : ""
+        }
       </div>
       <div class="col-code">
         <div class="sample">
@@ -430,6 +461,7 @@ const nav = `
     <div class="nav-group">Introduction</div>
     <a href="#overview">Overview</a>
     <a href="#confidence">Confidence</a>
+    <a href="#attribution">Attribution</a>
     <a href="#attention">Attention budget</a>
     <div class="nav-group">Endpoints</div>
     ${operations
@@ -589,6 +621,28 @@ const css = `
     letter-spacing: 0.02em;
   }
 
+  .origin { text-transform: none; letter-spacing: 0.01em; font-weight: 400; }
+  .origin-caller {
+    background: var(--bg-alt);
+    color: var(--fg-muted);
+    border: 1px solid var(--rule-strong);
+    border-left: 3px solid var(--accent);
+  }
+  .origin-subject, .origin-neither {
+    background: transparent;
+    color: var(--fg-faint);
+    border: 1px solid var(--rule);
+  }
+
+  .marks { display: flex; align-items: baseline; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; }
+
+  .differently {
+    border-left: 2px solid var(--rule-strong);
+    padding-left: 14px;
+    color: var(--fg-muted);
+  }
+  .differently p:last-child { margin-bottom: 0; }
+
   .legend { border: 1px solid var(--rule); border-radius: 6px; padding: 4px 20px 16px; margin: 22px 0; }
   .legend dt { margin-top: 14px; }
   .legend dd { margin: 4px 0 0; color: var(--fg-muted); }
@@ -660,7 +714,7 @@ const html = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Human API Reference</title>
-<meta name="description" content="Observed interface for human subjects.">
+<meta name="description" content="${esc(spec.info?.summary ?? "")}">
 <style>${css}
 </style>
 </head>
@@ -676,14 +730,14 @@ ${nav}
   </section>
 
   <h2 id="confidence">Confidence</h2>
-  <p>Every endpoint and every error on this page carries one of three marks. The
-  mark describes how well the behavior is understood, not how reliably it
+  <p>Every endpoint and every error on this page carries one of the marks below.
+  The mark describes how well the behavior is understood, not how reliably it
   occurs. A behavior can be perfectly predictable and entirely unexplained, and
   several of the ones below are.</p>
 
   <dl class="legend">
     <dt>${badge("observed")}</dt>
-    <dd>Measured repeatedly, across many subjects, with a mechanism we can state.
+    <dd>Measured repeatedly, across many humans, with a mechanism we can state.
     Integrate against it directly.</dd>
     <dt>${badge("partial")}</dt>
     <dd>The behavior is consistent. Some of what drives it is known and some of
@@ -695,16 +749,39 @@ ${nav}
 
   <p class="count">Of ${documented} behaviors documented here, ${unexplained} are marked unexplained.</p>
 
+  <h2 id="attribution">Attribution</h2>
+  <p>Each failure also records where it comes from. This is separate from
+  confidence, which describes how well a behavior is understood rather than who
+  produced it. Entries marked <span class="badge origin origin-caller">originates
+  with caller</span> carry a line on what to do differently, which is about the
+  request you sent rather than the response you got back.</p>
+
+  <dl class="legend">
+    <dt>${origin("caller")}</dt>
+    <dd>Produced by the caller: the timing, the frequency, the terms the request
+    was offered under. These are the ones you can stop producing, which is why
+    they are marked.</dd>
+    <dt>${origin("subject")}</dt>
+    <dd>Originates with the human and is not a response to anything the caller
+    did. Nothing on the request side reaches it.</dd>
+    <dt>${origin("neither")}</dt>
+    <dd>Neither party caused it. It comes from the schedule, from how humans are
+    built, or from a constraint outside both. Design around these rather than
+    trying to prevent them.</dd>
+  </dl>
+
+  <p class="count">Of the ${errorList.length} failures documented here, ${callerCaused} originate with the caller.</p>
+
   <h2 id="attention">The attention budget</h2>
   <p>Attention is the binding constraint on every endpoint in this API, including
   the endpoints that do not appear to consume it. A read of <code>/mood</code>
-  draws the same amount as a write to <code>/messages</code>. Most subjects
+  draws the same amount as a write to <code>/messages</code>. Most humans
   sustain four to six substantive requests per window.</p>
   <p>The limit is soft. Exceeding it does not return
-  <a href="#error-attention-budget-exhausted"><code>429</code></a> reliably; it
+  ${errorLink("overwhelmed", "429")} reliably; it
   returns <code>200</code> with a degraded payload, and no field in the response
   distinguishes that payload from a good one. This is the most common cause of
-  integration failure we have recorded. The related read, in which a subject
+  integration failure we have recorded. The related read, in which a human
   agrees with something they have not agreed to, is covered at length in
   <a href="ok-but-means-no.md">200 OK, and it means no</a>.</p>
 
@@ -712,9 +789,9 @@ ${nav}
   ${operations.map(renderOperation).join("\n")}
 
   <h2>Errors</h2>
-  <p>Eight documented error types. All of them return the same body shape, and
-  <code>resolution</code> is always populated: integrators who read only the
-  message reliably retry when they should not.</p>
+  <p>${errorList.length} documented error types. All of them return the same
+  body shape, and <code>resolution</code> is always populated: integrators who
+  read only the message reliably retry when they should not.</p>
   ${errorList.map(renderError).join("\n")}
 
   <footer>
@@ -733,3 +810,4 @@ writeFileSync(at("docs/index.html"), html);
 console.log(`docs/index.html written.`);
 console.log(`${operations.length} endpoints, ${errorList.length} errors.`);
 console.log(`${unexplained} of ${documented} documented behaviors are unexplained.`);
+console.log(`${callerCaused} of ${errorList.length} documented failures originate with the caller.`);

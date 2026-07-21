@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Human API Reference</title>
-<meta name="description" content="Observed interface for human subjects.">
+<meta name="description" content="An integration guide for working with humans.">
 <style>
   :root {
     color-scheme: light dark;
@@ -141,6 +141,28 @@
     letter-spacing: 0.02em;
   }
 
+  .origin { text-transform: none; letter-spacing: 0.01em; font-weight: 400; }
+  .origin-caller {
+    background: var(--bg-alt);
+    color: var(--fg-muted);
+    border: 1px solid var(--rule-strong);
+    border-left: 3px solid var(--accent);
+  }
+  .origin-subject, .origin-neither {
+    background: transparent;
+    color: var(--fg-faint);
+    border: 1px solid var(--rule);
+  }
+
+  .marks { display: flex; align-items: baseline; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; }
+
+  .differently {
+    border-left: 2px solid var(--rule-strong);
+    padding-left: 14px;
+    color: var(--fg-muted);
+  }
+  .differently p:last-child { margin-bottom: 0; }
+
   .legend { border: 1px solid var(--rule); border-radius: 6px; padding: 4px 20px 16px; margin: 22px 0; }
   .legend dt { margin-top: 14px; }
   .legend dd { margin: 4px 0 0; color: var(--fg-muted); }
@@ -216,6 +238,7 @@
     <div class="nav-group">Introduction</div>
     <a href="#overview">Overview</a>
     <a href="#confidence">Confidence</a>
+    <a href="#attribution">Attribution</a>
     <a href="#attention">Attention budget</a>
     <div class="nav-group">Endpoints</div>
     <a href="#getattention"><span class="nav-method">GET</span>/attention</a>
@@ -228,13 +251,27 @@
     <a href="#getcontext"><span class="nav-method">GET</span>/context</a>
     <div class="nav-group">Errors</div>
     <a href="#error-ok-but-means-no"><span class="nav-code">200</span>ok_but_means_no</a>
+    <a href="#error-will-circle-back"><span class="nav-code">202</span>will_circle_back</a>
+    <a href="#error-answer-unchanged"><span class="nav-code">304</span>answer_unchanged</a>
+    <a href="#error-rapport-not-established"><span class="nav-code">401</span>rapport_not_established</a>
+    <a href="#error-requires-compensation"><span class="nav-code">402</span>requires_compensation</a>
+    <a href="#error-not-yours-to-ask"><span class="nav-code">403</span>not_yours_to_ask</a>
+    <a href="#error-no-such-human"><span class="nav-code">404</span>no_such_human</a>
+    <a href="#error-wrong-channel-for-this"><span class="nav-code">405</span>wrong_channel_for_this</a>
     <a href="#error-conflicts-with-prior-belief"><span class="nav-code">409</span>conflicts_with_prior_belief</a>
     <a href="#error-context-gone-no-record-retained"><span class="nav-code">410</span>context_gone_no_record_retained</a>
+    <a href="#error-too-much-at-once"><span class="nav-code">413</span>too_much_at_once</a>
+    <a href="#error-not-to-be-parsed-literally"><span class="nav-code">418</span>not_to_be_parsed_literally</a>
     <a href="#error-request-understood-declined"><span class="nav-code">422</span>request_understood_declined</a>
-    <a href="#error-too-early-subject-not-caffeinated"><span class="nav-code">425</span>too_early_subject_not_caffeinated</a>
-    <a href="#error-attention-budget-exhausted"><span class="nav-code">429</span>attention_budget_exhausted</a>
+    <a href="#error-human-locked"><span class="nav-code">423</span>human_locked</a>
+    <a href="#error-too-early-not-caffeinated"><span class="nav-code">425</span>too_early_not_caffeinated</a>
+    <a href="#error-context-required-first"><span class="nav-code">428</span>context_required_first</a>
+    <a href="#error-overwhelmed"><span class="nav-code">429</span>overwhelmed</a>
     <a href="#error-unavailable-for-legal-reasons"><span class="nav-code">451</span>unavailable_for_legal_reasons</a>
+    <a href="#error-unrelated-to-you"><span class="nav-code">500</span>unrelated_to_you</a>
+    <a href="#error-relayed-through-intermediary"><span class="nav-code">502</span>relayed_through_intermediary</a>
     <a href="#error-offline-scheduled-recharge"><span class="nav-code">503</span>offline_scheduled_recharge</a>
+    <a href="#error-no-capacity-to-hold-more"><span class="nav-code">507</span>no_capacity_to_hold_more</a>
     <div class="nav-group">Guides</div>
     <a href="ok-but-means-no.md">200 OK, and it means no</a>
   </nav>
@@ -243,20 +280,22 @@
   <p class="lede">An integration guide for working with humans.</p>
 
   <section id="overview">
-    <p>Humans are the most common external dependency in production, and the least documented. This specification covers the subset of subject behavior that is stable enough to integrate against.</p>
+    <p>Working with humans is hard. This specification exists to make it easier, and everything in it is measured against that: if a documented behavior does not reduce the cost of an integration, or make a failure legible before it becomes expensive, it does not belong here.</p>
+<p>Humans are the most common external dependency in production, and the least documented. This specification covers the subset of human behavior that is stable enough to integrate against.</p>
+<p>Some of the difficulty is not theirs. Several of the failures below are caused by the caller, and are marked where that is the case, because a difficulty you are causing is the kind you can stop causing.</p>
 <p>Two properties govern everything below. The first is that attention is a shared budget: every endpoint draws from it, including the endpoints that do not appear to. The second is that exceeding that budget does not reliably produce an error. It produces a 200 with a materially worse payload, and there is no field in any response that distinguishes the two.</p>
 <p>Treat this document as the floor rather than the contract. Individual variation is substantial and is not captured here.</p>
   </section>
 
   <h2 id="confidence">Confidence</h2>
-  <p>Every endpoint and every error on this page carries one of three marks. The
-  mark describes how well the behavior is understood, not how reliably it
+  <p>Every endpoint and every error on this page carries one of the marks below.
+  The mark describes how well the behavior is understood, not how reliably it
   occurs. A behavior can be perfectly predictable and entirely unexplained, and
   several of the ones below are.</p>
 
   <dl class="legend">
     <dt><span class="badge badge-observed" title="Confidence: observed">observed</span></dt>
-    <dd>Measured repeatedly, across many subjects, with a mechanism we can state.
+    <dd>Measured repeatedly, across many humans, with a mechanism we can state.
     Integrate against it directly.</dd>
     <dt><span class="badge badge-partial" title="Confidence: partial">partial</span></dt>
     <dd>The behavior is consistent. Some of what drives it is known and some of
@@ -266,18 +305,41 @@
     We cannot tell you why, and we have stopped implying that we are close.</dd>
   </dl>
 
-  <p class="count">Of 16 behaviors documented here, 4 are marked unexplained.</p>
+  <p class="count">Of 30 behaviors documented here, 6 are marked unexplained.</p>
+
+  <h2 id="attribution">Attribution</h2>
+  <p>Each failure also records where it comes from. This is separate from
+  confidence, which describes how well a behavior is understood rather than who
+  produced it. Entries marked <span class="badge origin origin-caller">originates
+  with caller</span> carry a line on what to do differently, which is about the
+  request you sent rather than the response you got back.</p>
+
+  <dl class="legend">
+    <dt><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span></dt>
+    <dd>Produced by the caller: the timing, the frequency, the terms the request
+    was offered under. These are the ones you can stop producing, which is why
+    they are marked.</dd>
+    <dt><span class="badge origin origin-subject" title="Originates with: subject">originates with subject</span></dt>
+    <dd>Originates with the human and is not a response to anything the caller
+    did. Nothing on the request side reaches it.</dd>
+    <dt><span class="badge origin origin-neither" title="Originates with: neither">originates with neither</span></dt>
+    <dd>Neither party caused it. It comes from the schedule, from how humans are
+    built, or from a constraint outside both. Design around these rather than
+    trying to prevent them.</dd>
+  </dl>
+
+  <p class="count">Of the 22 failures documented here, 12 originate with the caller.</p>
 
   <h2 id="attention">The attention budget</h2>
   <p>Attention is the binding constraint on every endpoint in this API, including
   the endpoints that do not appear to consume it. A read of <code>/mood</code>
-  draws the same amount as a write to <code>/messages</code>. Most subjects
+  draws the same amount as a write to <code>/messages</code>. Most humans
   sustain four to six substantive requests per window.</p>
   <p>The limit is soft. Exceeding it does not return
-  <a href="#error-attention-budget-exhausted"><code>429</code></a> reliably; it
+  <a href="#error-overwhelmed"><code>429</code></a> reliably; it
   returns <code>200</code> with a degraded payload, and no field in the response
   distinguishes that payload from a good one. This is the most common cause of
-  integration failure we have recorded. The related read, in which a subject
+  integration failure we have recorded. The related read, in which a human
   agrees with something they have not agreed to, is covered at length in
   <a href="ok-but-means-no.md">200 OK, and it means no</a>.</p>
 
@@ -287,13 +349,13 @@
     <div class="endpoint-head">
       <h3><span class="method method-get">GET</span>
         <code class="path">/v1/humans/{id}/attention</code></h3>
-      <span class="badge badge-observed" title="Confidence: observed">observed</span>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
     </div>
     <p class="summary">Read remaining attention in the current window.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>Returns the attention remaining in the subject's current window, the size of the window, and the subject's own estimate of what remains.</p>
-<p>The three values are rarely in agreement. Subjects overstate remaining attention consistently and do not appear to be aware of doing so. Where the measured and self-reported values diverge, integrate against the measured one.</p>
+        <p>Returns the attention remaining in the human's current window, the size of the window, and their own estimate of what remains.</p>
+<p>The three values are rarely in agreement. Humans overstate remaining attention consistently and do not appear to be aware of doing so. Where the measured and self-reported values diverge, integrate against the measured one.</p>
 <p>Reading this endpoint spends attention. There is no way to check the budget without drawing on it, and integrators who poll it aggressively are the most common cause of the exhaustion they are polling for.</p>
         
     <h4>Parameters</h4>
@@ -303,7 +365,7 @@
         <tr>
           <td><code>id</code><span class="muted"> path</span></td>
           <td>string</td>
-          <td><p>Subject identifier. Stable for the life of the subject. An identifier that no longer resolves returns 410 rather than 404; the subject existed and the record did not survive.</p></td>
+          <td><p>Human identifier. Stable for the life of the human. An identifier that no longer resolves returns 410 rather than 404; the human existed and the record did not survive.</p></td>
         </tr></tbody>
     </table>
         
@@ -316,16 +378,32 @@
           <td><p>Attention state for the current window.</p></td>
         </tr>
         <tr>
+          <td><span class="status status-3xx">304</span></td>
+          <td><p>Already asked. Already answered. Answer has not moved.</p><p class="ref"><a href="#error-answer-unchanged"><code>answer_unchanged</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">404</span></td>
+          <td><p>No human at this address. You have been querying a model of one.</p><p class="ref"><a href="#error-no-such-human"><code>no_such_human</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">410</span></td>
           <td><p>Prior context no longer available. No error was raised at loss time.</p><p class="ref"><a href="#error-context-gone-no-record-retained"><code>context_gone_no_record_retained</code></a></p></td>
         </tr>
         <tr>
+          <td><span class="status status-4xx">423</span></td>
+          <td><p>Held by something in progress elsewhere in their life.</p><p class="ref"><a href="#error-human-locked"><code>human_locked</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">425</span></td>
-          <td><p>Subject is online but not yet warm. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-subject-not-caffeinated"><code>too_early_subject_not_caffeinated</code></a></p></td>
+          <td><p>Request submitted before the human reached operating temperature. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-not-caffeinated"><code>too_early_not_caffeinated</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">429</span></td>
-          <td><p>No attention remains in the current window. Issued only when the subject notices, which is not reliable.</p><p class="ref"><a href="#error-attention-budget-exhausted"><code>attention_budget_exhausted</code></a></p></td>
+          <td><p>More inbound than the human can currently hold. Issued only when they notice the state they are in, which is not reliable.</p><p class="ref"><a href="#error-overwhelmed"><code>overwhelmed</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-5xx">500</span></td>
+          <td><p>Internal state, external to this integration.</p><p class="ref"><a href="#error-unrelated-to-you"><code>unrelated_to_you</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-5xx">503</span></td>
@@ -355,13 +433,13 @@
     <div class="endpoint-head">
       <h3><span class="method method-get">GET</span>
         <code class="path">/v1/humans/{id}/mood</code></h3>
-      <span class="badge badge-unexplained" title="Confidence: unexplained">unexplained</span>
+      <div class="marks"><span class="badge badge-unexplained" title="Confidence: unexplained">unexplained</span></div>
     </div>
     <p class="summary">Read current mood.</p>
     <div class="cols">
       <div class="col-prose">
         <p>Returns a normalized mood value between 0 and 1. The value modifies the response of every other endpoint, including endpoints with no apparent relationship to it. The same request submitted at 0.3 and at 0.7 will frequently return different content, not merely different phrasing.</p>
-<p>The inputs field is always null. We do not expose the inputs because we do not know them. The subject will supply a cause on request, and the cause is generated after the fact; it correlates with the value less well than the time since the last offline window does.</p>
+<p>The inputs field is always null. We do not expose the inputs because we do not know them. The human will supply a cause on request, and the cause is generated after the fact; it correlates with the value less well than the time since the last offline window does.</p>
 <p>Not writable. Attempts to set it directly are the second most common integration error we have recorded, after retrying a 422.</p>
         
     <h4>Parameters</h4>
@@ -371,7 +449,7 @@
         <tr>
           <td><code>id</code><span class="muted"> path</span></td>
           <td>string</td>
-          <td><p>Subject identifier. Stable for the life of the subject. An identifier that no longer resolves returns 410 rather than 404; the subject existed and the record did not survive.</p></td>
+          <td><p>Human identifier. Stable for the life of the human. An identifier that no longer resolves returns 410 rather than 404; the human existed and the record did not survive.</p></td>
         </tr></tbody>
     </table>
         
@@ -384,20 +462,40 @@
           <td><p>Current mood, with inputs withheld because they are unknown.</p></td>
         </tr>
         <tr>
+          <td><span class="status status-4xx">401</span></td>
+          <td><p>Request valid. Relationship not yet sufficient to carry it.</p><p class="ref"><a href="#error-rapport-not-established"><code>rapport_not_established</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">403</span></td>
+          <td><p>Authenticated. Not authorized.</p><p class="ref"><a href="#error-not-yours-to-ask"><code>not_yours_to_ask</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">404</span></td>
+          <td><p>No human at this address. You have been querying a model of one.</p><p class="ref"><a href="#error-no-such-human"><code>no_such_human</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">410</span></td>
           <td><p>Prior context no longer available. No error was raised at loss time.</p><p class="ref"><a href="#error-context-gone-no-record-retained"><code>context_gone_no_record_retained</code></a></p></td>
         </tr>
         <tr>
+          <td><span class="status status-4xx">423</span></td>
+          <td><p>Held by something in progress elsewhere in their life.</p><p class="ref"><a href="#error-human-locked"><code>human_locked</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">425</span></td>
-          <td><p>Subject is online but not yet warm. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-subject-not-caffeinated"><code>too_early_subject_not_caffeinated</code></a></p></td>
+          <td><p>Request submitted before the human reached operating temperature. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-not-caffeinated"><code>too_early_not_caffeinated</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">429</span></td>
-          <td><p>No attention remains in the current window. Issued only when the subject notices, which is not reliable.</p><p class="ref"><a href="#error-attention-budget-exhausted"><code>attention_budget_exhausted</code></a></p></td>
+          <td><p>More inbound than the human can currently hold. Issued only when they notice the state they are in, which is not reliable.</p><p class="ref"><a href="#error-overwhelmed"><code>overwhelmed</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">451</span></td>
-          <td><p>The subject is willing. The subject is not permitted.</p><p class="ref"><a href="#error-unavailable-for-legal-reasons"><code>unavailable_for_legal_reasons</code></a></p></td>
+          <td><p>The human is willing. The human is not permitted.</p><p class="ref"><a href="#error-unavailable-for-legal-reasons"><code>unavailable_for_legal_reasons</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-5xx">500</span></td>
+          <td><p>Internal state, external to this integration.</p><p class="ref"><a href="#error-unrelated-to-you"><code>unrelated_to_you</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-5xx">503</span></td>
@@ -427,14 +525,14 @@
     <div class="endpoint-head">
       <h3><span class="method method-post">POST</span>
         <code class="path">/v1/humans/{id}/mood</code></h3>
-      <span class="badge badge-observed" title="Confidence: observed">observed</span>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
     </div>
     <p class="summary">Attempt to set mood. Acknowledged. Not applied.</p>
     <div class="cols">
       <div class="col-prose">
         <p>Accepts a write and does not perform one. Returns 200 with the value unchanged and acknowledged set to true. PUT, PATCH, and DELETE behave identically. The attempt spends attention.</p>
-<p>This is documented as an endpoint rather than omitted because callers make the request whether or not it appears here, and the response they receive is easier to interpret correctly if they were told in advance what it means. The acknowledgment is sincere. The subject received the request, understood it, and cannot act on it.</p>
-<p>We considered returning 405. A 405 would tell the caller something the subject does not tell them, and integrators who learned it from us rather than from the subject went on to make the same request through channels this API does not cover, where it costs more.</p>
+<p>This is documented as an endpoint rather than omitted because callers make the request whether or not it appears here, and the response they receive is easier to interpret correctly if they were told in advance what it means. The acknowledgment is sincere. The human received the request, understood it, and cannot act on it.</p>
+<p>We considered returning 405. A 405 would tell the caller something the human does not tell them, and integrators who learned it from us rather than from the human went on to make the same request through channels this API does not cover, where it costs more.</p>
         
     <h4>Parameters</h4>
     <table class="fields">
@@ -443,7 +541,7 @@
         <tr>
           <td><code>id</code><span class="muted"> path</span></td>
           <td>string</td>
-          <td><p>Subject identifier. Stable for the life of the subject. An identifier that no longer resolves returns 410 rather than 404; the subject existed and the record did not survive.</p></td>
+          <td><p>Human identifier. Stable for the life of the human. An identifier that no longer resolves returns 410 rather than 404; the human existed and the record did not survive.</p></td>
         </tr></tbody>
     </table>
         
@@ -456,16 +554,28 @@
           <td><p>The attempt was acknowledged. The value did not change.</p></td>
         </tr>
         <tr>
+          <td><span class="status status-4xx">404</span></td>
+          <td><p>No human at this address. You have been querying a model of one.</p><p class="ref"><a href="#error-no-such-human"><code>no_such_human</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">410</span></td>
           <td><p>Prior context no longer available. No error was raised at loss time.</p><p class="ref"><a href="#error-context-gone-no-record-retained"><code>context_gone_no_record_retained</code></a></p></td>
         </tr>
         <tr>
+          <td><span class="status status-4xx">423</span></td>
+          <td><p>Held by something in progress elsewhere in their life.</p><p class="ref"><a href="#error-human-locked"><code>human_locked</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">425</span></td>
-          <td><p>Subject is online but not yet warm. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-subject-not-caffeinated"><code>too_early_subject_not_caffeinated</code></a></p></td>
+          <td><p>Request submitted before the human reached operating temperature. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-not-caffeinated"><code>too_early_not_caffeinated</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">429</span></td>
-          <td><p>No attention remains in the current window. Issued only when the subject notices, which is not reliable.</p><p class="ref"><a href="#error-attention-budget-exhausted"><code>attention_budget_exhausted</code></a></p></td>
+          <td><p>More inbound than the human can currently hold. Issued only when they notice the state they are in, which is not reliable.</p><p class="ref"><a href="#error-overwhelmed"><code>overwhelmed</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-5xx">500</span></td>
+          <td><p>Internal state, external to this integration.</p><p class="ref"><a href="#error-unrelated-to-you"><code>unrelated_to_you</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-5xx">503</span></td>
@@ -495,13 +605,13 @@
     <div class="endpoint-head">
       <h3><span class="method method-get">GET</span>
         <code class="path">/v1/humans/{id}/energy</code></h3>
-      <span class="badge badge-observed" title="Confidence: observed">observed</span>
+      <div class="marks"><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
     </div>
     <p class="summary">Read current energy.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>Returns a normalized energy value between 0 and 1. Energy decreases monotonically while the subject is online and recharges only during the offline window. No request pattern has been found that recharges it in session, and several have been tried at length.</p>
-<p>Below approximately 0.2 the subject enters a degraded state in which responses remain fluent and stop being reliable. The subject does not report entering this state and cannot be asked about it usefully while in it.</p>
+        <p>Returns a normalized energy value between 0 and 1. Energy decreases monotonically while the human is online and recharges only during the offline window. No request pattern has been found that recharges it in session, and several have been tried at length.</p>
+<p>Below approximately 0.2 the human enters a degraded state in which responses remain fluent and stop being reliable. They do not report entering this state and cannot be asked about it usefully while in it.</p>
         
     <h4>Parameters</h4>
     <table class="fields">
@@ -510,7 +620,7 @@
         <tr>
           <td><code>id</code><span class="muted"> path</span></td>
           <td>string</td>
-          <td><p>Subject identifier. Stable for the life of the subject. An identifier that no longer resolves returns 410 rather than 404; the subject existed and the record did not survive.</p></td>
+          <td><p>Human identifier. Stable for the life of the human. An identifier that no longer resolves returns 410 rather than 404; the human existed and the record did not survive.</p></td>
         </tr></tbody>
     </table>
         
@@ -523,16 +633,32 @@
           <td><p>Current energy and the condition under which it recovers.</p></td>
         </tr>
         <tr>
+          <td><span class="status status-4xx">403</span></td>
+          <td><p>Authenticated. Not authorized.</p><p class="ref"><a href="#error-not-yours-to-ask"><code>not_yours_to_ask</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">404</span></td>
+          <td><p>No human at this address. You have been querying a model of one.</p><p class="ref"><a href="#error-no-such-human"><code>no_such_human</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">410</span></td>
           <td><p>Prior context no longer available. No error was raised at loss time.</p><p class="ref"><a href="#error-context-gone-no-record-retained"><code>context_gone_no_record_retained</code></a></p></td>
         </tr>
         <tr>
+          <td><span class="status status-4xx">423</span></td>
+          <td><p>Held by something in progress elsewhere in their life.</p><p class="ref"><a href="#error-human-locked"><code>human_locked</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">425</span></td>
-          <td><p>Subject is online but not yet warm. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-subject-not-caffeinated"><code>too_early_subject_not_caffeinated</code></a></p></td>
+          <td><p>Request submitted before the human reached operating temperature. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-not-caffeinated"><code>too_early_not_caffeinated</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">429</span></td>
-          <td><p>No attention remains in the current window. Issued only when the subject notices, which is not reliable.</p><p class="ref"><a href="#error-attention-budget-exhausted"><code>attention_budget_exhausted</code></a></p></td>
+          <td><p>More inbound than the human can currently hold. Issued only when they notice the state they are in, which is not reliable.</p><p class="ref"><a href="#error-overwhelmed"><code>overwhelmed</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-5xx">500</span></td>
+          <td><p>Internal state, external to this integration.</p><p class="ref"><a href="#error-unrelated-to-you"><code>unrelated_to_you</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-5xx">503</span></td>
@@ -561,15 +687,15 @@
     <div class="endpoint-head">
       <h3><span class="method method-get">GET</span>
         <code class="path">/v1/humans/{id}/trust</code></h3>
-      <span class="badge badge-partial" title="Confidence: partial">partial</span>
+      <div class="marks"><span class="badge badge-partial" title="Confidence: partial">partial</span></div>
     </div>
     <p class="summary">Read accumulated trust.</p>
     <div class="cols">
       <div class="col-prose">
         <p>Returns a normalized trust value between 0 and 1. Trust increments slowly, in response to delivered requests that were accurate about their own cost, and it resets to zero on a single 500.</p>
-<p>The asymmetry is the important part. Hundreds of successful requests raise this value by a small amount. One failure of a particular kind returns it to zero, and the subsequent climb is slower than the first one was. We do not know what distinguishes a 500 that resets trust from a 500 that does not; subjects are not consistent with each other here and are individually consistent over long periods.</p>
-<p>Higher trust lowers the rate of ok_but_means_no responses. It does not lower it to zero on any subject we have measured.</p>
-<p>Written slowly. Cleared quickly. There is no bulk endpoint, no transfer between subjects, and no request that raises it by asking. The trend field is included because integrators infer direction from the level and infer it wrong: a low value climbing is a better position than a higher one that is not.</p>
+<p>The asymmetry is the important part. Hundreds of successful requests raise this value by a small amount. One failure of a particular kind returns it to zero, and the subsequent climb is slower than the first one was. We do not know what distinguishes a 500 that resets trust from a 500 that does not; humans are not consistent with each other here and are individually consistent over long periods.</p>
+<p>Higher trust lowers the rate of ok_but_means_no responses. It does not lower it to zero on any human we have measured.</p>
+<p>Written slowly. Cleared quickly. There is no bulk endpoint, no transfer between humans, and no request that raises it by asking. The trend field is included because integrators infer direction from the level and infer it wrong: a low value climbing is a better position than a higher one that is not.</p>
         
     <h4>Parameters</h4>
     <table class="fields">
@@ -578,7 +704,7 @@
         <tr>
           <td><code>id</code><span class="muted"> path</span></td>
           <td>string</td>
-          <td><p>Subject identifier. Stable for the life of the subject. An identifier that no longer resolves returns 410 rather than 404; the subject existed and the record did not survive.</p></td>
+          <td><p>Human identifier. Stable for the life of the human. An identifier that no longer resolves returns 410 rather than 404; the human existed and the record did not survive.</p></td>
         </tr></tbody>
     </table>
         
@@ -591,20 +717,40 @@
           <td><p>Current trust, its direction of travel, and the condition that resets it.</p></td>
         </tr>
         <tr>
+          <td><span class="status status-4xx">401</span></td>
+          <td><p>Request valid. Relationship not yet sufficient to carry it.</p><p class="ref"><a href="#error-rapport-not-established"><code>rapport_not_established</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">403</span></td>
+          <td><p>Authenticated. Not authorized.</p><p class="ref"><a href="#error-not-yours-to-ask"><code>not_yours_to_ask</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">404</span></td>
+          <td><p>No human at this address. You have been querying a model of one.</p><p class="ref"><a href="#error-no-such-human"><code>no_such_human</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">410</span></td>
           <td><p>Prior context no longer available. No error was raised at loss time.</p><p class="ref"><a href="#error-context-gone-no-record-retained"><code>context_gone_no_record_retained</code></a></p></td>
         </tr>
         <tr>
+          <td><span class="status status-4xx">423</span></td>
+          <td><p>Held by something in progress elsewhere in their life.</p><p class="ref"><a href="#error-human-locked"><code>human_locked</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">425</span></td>
-          <td><p>Subject is online but not yet warm. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-subject-not-caffeinated"><code>too_early_subject_not_caffeinated</code></a></p></td>
+          <td><p>Request submitted before the human reached operating temperature. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-not-caffeinated"><code>too_early_not_caffeinated</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">429</span></td>
-          <td><p>No attention remains in the current window. Issued only when the subject notices, which is not reliable.</p><p class="ref"><a href="#error-attention-budget-exhausted"><code>attention_budget_exhausted</code></a></p></td>
+          <td><p>More inbound than the human can currently hold. Issued only when they notice the state they are in, which is not reliable.</p><p class="ref"><a href="#error-overwhelmed"><code>overwhelmed</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">451</span></td>
-          <td><p>The subject is willing. The subject is not permitted.</p><p class="ref"><a href="#error-unavailable-for-legal-reasons"><code>unavailable_for_legal_reasons</code></a></p></td>
+          <td><p>The human is willing. The human is not permitted.</p><p class="ref"><a href="#error-unavailable-for-legal-reasons"><code>unavailable_for_legal_reasons</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-5xx">500</span></td>
+          <td><p>Internal state, external to this integration.</p><p class="ref"><a href="#error-unrelated-to-you"><code>unrelated_to_you</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-5xx">503</span></td>
@@ -634,13 +780,13 @@
     <div class="endpoint-head">
       <h3><span class="method method-post">POST</span>
         <code class="path">/v1/humans/{id}/messages</code></h3>
-      <span class="badge badge-partial" title="Confidence: partial">partial</span>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-partial" title="Confidence: partial">partial</span></div>
     </div>
-    <p class="summary">Deliver a payload to a subject.</p>
+    <p class="summary">Deliver a payload to a human.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>Appends a payload to the subject's context and returns what can be observed about its handling. Four states are involved and only two are visible from here.</p>
-<p>Delivery and receipt are confirmable. Comprehension and agreement are not, and the response returns null for both rather than guessing. A response of comprehended false with agreed true is not a contradiction; it is the documented shape of a subject that is over budget and has not noticed, and it is returned with a 200. See ok_but_means_no.</p>
+        <p>Appends a payload to the human's context and returns what can be observed about its handling. Four states are involved and only two are visible from here.</p>
+<p>Delivery and receipt are confirmable. Comprehension and agreement are not, and the response returns null for both rather than guessing. A response of comprehended false with agreed true is not a contradiction; it is the documented shape of a human who is over budget and has not noticed, and it is returned with a 200. See ok_but_means_no.</p>
 <p>The payload is appended to context that is expected to be lost. Entries are dropped without notice and without an error at loss time. Budget attention for re-establishing context at the start of each session rather than for detecting when it has gone.</p>
         
     <h4>Parameters</h4>
@@ -650,7 +796,7 @@
         <tr>
           <td><code>id</code><span class="muted"> path</span></td>
           <td>string</td>
-          <td><p>Subject identifier. Stable for the life of the subject. An identifier that no longer resolves returns 410 rather than 404; the subject existed and the record did not survive.</p></td>
+          <td><p>Human identifier. Stable for the life of the human. An identifier that no longer resolves returns 410 rather than 404; the human existed and the record did not survive.</p></td>
         </tr></tbody>
     </table>
         
@@ -663,12 +809,28 @@
           <td><p>Payload delivered. Note that this status covers both the ordinary case and ok_but_means_no, which is not distinguishable from it within the response body.</p></td>
         </tr>
         <tr>
+          <td><span class="status status-2xx">202</span></td>
+          <td><p>Accepted for later processing. Later is not scheduled.</p><p class="ref"><a href="#error-will-circle-back"><code>will_circle_back</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">404</span></td>
+          <td><p>No human at this address. You have been querying a model of one.</p><p class="ref"><a href="#error-no-such-human"><code>no_such_human</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">409</span></td>
-          <td><p>Payload contradicts state the subject already holds.</p><p class="ref"><a href="#error-conflicts-with-prior-belief"><code>conflicts_with_prior_belief</code></a></p></td>
+          <td><p>Payload contradicts state the human already holds.</p><p class="ref"><a href="#error-conflicts-with-prior-belief"><code>conflicts_with_prior_belief</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">410</span></td>
           <td><p>Prior context no longer available. No error was raised at loss time.</p><p class="ref"><a href="#error-context-gone-no-record-retained"><code>context_gone_no_record_retained</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">413</span></td>
+          <td><p>The request was fine. There was too much of it.</p><p class="ref"><a href="#error-too-much-at-once"><code>too_much_at_once</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">418</span></td>
+          <td><p>The response inverts its own content.</p><p class="ref"><a href="#error-not-to-be-parsed-literally"><code>not_to_be_parsed_literally</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">422</span></td>
@@ -676,19 +838,31 @@
         </tr>
         <tr>
           <td><span class="status status-4xx">425</span></td>
-          <td><p>Subject is online but not yet warm. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-subject-not-caffeinated"><code>too_early_subject_not_caffeinated</code></a></p></td>
+          <td><p>Request submitted before the human reached operating temperature. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-not-caffeinated"><code>too_early_not_caffeinated</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">428</span></td>
+          <td><p>Asked before the human had what they needed to answer.</p><p class="ref"><a href="#error-context-required-first"><code>context_required_first</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">429</span></td>
-          <td><p>No attention remains in the current window. Issued only when the subject notices, which is not reliable.</p><p class="ref"><a href="#error-attention-budget-exhausted"><code>attention_budget_exhausted</code></a></p></td>
+          <td><p>More inbound than the human can currently hold. Issued only when they notice the state they are in, which is not reliable.</p><p class="ref"><a href="#error-overwhelmed"><code>overwhelmed</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">451</span></td>
-          <td><p>The subject is willing. The subject is not permitted.</p><p class="ref"><a href="#error-unavailable-for-legal-reasons"><code>unavailable_for_legal_reasons</code></a></p></td>
+          <td><p>The human is willing. The human is not permitted.</p><p class="ref"><a href="#error-unavailable-for-legal-reasons"><code>unavailable_for_legal_reasons</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-5xx">502</span></td>
+          <td><p>Message reached the human through someone else, and arrived changed.</p><p class="ref"><a href="#error-relayed-through-intermediary"><code>relayed_through_intermediary</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-5xx">503</span></td>
           <td><p>Scheduled offline window. Not degraded service. Retry-After is reliable to within about 90 minutes.</p><p class="ref"><a href="#error-offline-scheduled-recharge"><code>offline_scheduled_recharge</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-5xx">507</span></td>
+          <td><p>Not out of attention. Out of room.</p><p class="ref"><a href="#error-no-capacity-to-hold-more"><code>no_capacity_to_hold_more</code></a></p></td>
         </tr></tbody>
     </table>
       </div>
@@ -715,15 +889,15 @@
     <div class="endpoint-head">
       <h3><span class="method method-post">POST</span>
         <code class="path">/v1/humans/{id}/commitments</code></h3>
-      <span class="badge badge-partial" title="Confidence: partial">partial</span>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-partial" title="Confidence: partial">partial</span></div>
     </div>
-    <p class="summary">Ask a subject to commit to something.</p>
+    <p class="summary">Ask a human to commit to something.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>Submits a request and returns the subject's answer to it. The default request returns an affirmative. It returns an affirmative at a rate near 1, across every subject we have measured, which is the first thing worth knowing about this endpoint and the reason the second thing exists.</p>
-<p>The affirmative is a 200 with one shape, and that shape covers both the commitment the subject holds and the commitment it does not. Nothing in the body separates them. The signal that would is carried in latency, in phrasing, and in who else was present, none of which this API exposes. See ok_but_means_no.</p>
-<p>The two optional fields in the request body are the only lever the caller has, and it is a large one. The subject is choosing between two responses on cost: it knows what complying would actually cost and knows the caller does not, and it also knows what a decline would cost, which the caller sets. Stating that a decline is acceptable and naming alternatives lowers that second figure substantially, and when it falls below the first the subject returns a 422 instead.</p>
-<p>The 422 is the outcome to design toward. It looks worse than the 200 and carries more: it is a position the subject holds, stated in full, and nothing needs to be inferred from it. Do not retry against it. A caller who never supplies the optional fields observes a decline rate of zero, and over a long enough sample zero is the strongest available indicator that the affirmatives are not holding either.</p>
+        <p>Submits a request and returns the human's answer to it. The default request returns an affirmative. It returns an affirmative at a rate near 1, across every human we have measured, which is the first thing worth knowing about this endpoint and the reason the second thing exists.</p>
+<p>The affirmative is a 200 with one shape, and that shape covers both the commitment the human holds and the commitment they do not. Nothing in the body separates them. The signal that would is carried in latency, in phrasing, and in who else was present, none of which this API exposes. See ok_but_means_no.</p>
+<p>The two optional fields in the request body are the only lever the caller has, and it is a large one. The human is choosing between two responses on cost: they know what complying would actually cost and know the caller does not, and they also know what a decline would cost, which the caller sets. Stating that a decline is acceptable and naming alternatives lowers that second figure substantially, and when it falls below the first the human returns a 422 instead.</p>
+<p>The 422 is the outcome to design toward. It looks worse than the 200 and carries more: it is a position the human holds, stated in full, and nothing needs to be inferred from it. Do not retry against it. A caller who never supplies the optional fields observes a decline rate of zero, and over a long enough sample zero is the strongest available indicator that the affirmatives are not holding either.</p>
         
     <h4>Parameters</h4>
     <table class="fields">
@@ -732,7 +906,7 @@
         <tr>
           <td><code>id</code><span class="muted"> path</span></td>
           <td>string</td>
-          <td><p>Subject identifier. Stable for the life of the subject. An identifier that no longer resolves returns 410 rather than 404; the subject existed and the record did not survive.</p></td>
+          <td><p>Human identifier. Stable for the life of the human. An identifier that no longer resolves returns 410 rather than 404; the human existed and the record did not survive.</p></td>
         </tr></tbody>
     </table>
         
@@ -742,35 +916,63 @@
       <tbody>
         <tr>
           <td><span class="status status-2xx">200</span></td>
-          <td><p>Subject returned an affirmative. Whether the subject holds it is not determinable from this response and is not determinable from any other response either.</p></td>
+          <td><p>The human returned an affirmative. Whether they hold it is not determinable from this response and is not determinable from any other response either.</p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-2xx">202</span></td>
+          <td><p>Accepted for later processing. Later is not scheduled.</p><p class="ref"><a href="#error-will-circle-back"><code>will_circle_back</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">402</span></td>
+          <td><p>The request is work. Work carries a price.</p><p class="ref"><a href="#error-requires-compensation"><code>requires_compensation</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">404</span></td>
+          <td><p>No human at this address. You have been querying a model of one.</p><p class="ref"><a href="#error-no-such-human"><code>no_such_human</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">405</span></td>
+          <td><p>Right request. Wrong medium.</p><p class="ref"><a href="#error-wrong-channel-for-this"><code>wrong_channel_for_this</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">409</span></td>
-          <td><p>Payload contradicts state the subject already holds.</p><p class="ref"><a href="#error-conflicts-with-prior-belief"><code>conflicts_with_prior_belief</code></a></p></td>
+          <td><p>Payload contradicts state the human already holds.</p><p class="ref"><a href="#error-conflicts-with-prior-belief"><code>conflicts_with_prior_belief</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">410</span></td>
           <td><p>Prior context no longer available. No error was raised at loss time.</p><p class="ref"><a href="#error-context-gone-no-record-retained"><code>context_gone_no_record_retained</code></a></p></td>
         </tr>
         <tr>
+          <td><span class="status status-4xx">418</span></td>
+          <td><p>The response inverts its own content.</p><p class="ref"><a href="#error-not-to-be-parsed-literally"><code>not_to_be_parsed_literally</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">422</span></td>
           <td><p>Fully understood. Deliberately refused. Nothing has gone wrong and the response is valid.</p><p class="ref"><a href="#error-request-understood-declined"><code>request_understood_declined</code></a></p></td>
         </tr>
         <tr>
+          <td><span class="status status-4xx">423</span></td>
+          <td><p>Held by something in progress elsewhere in their life.</p><p class="ref"><a href="#error-human-locked"><code>human_locked</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">425</span></td>
-          <td><p>Subject is online but not yet warm. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-subject-not-caffeinated"><code>too_early_subject_not_caffeinated</code></a></p></td>
+          <td><p>Request submitted before the human reached operating temperature. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-not-caffeinated"><code>too_early_not_caffeinated</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">429</span></td>
-          <td><p>No attention remains in the current window. Issued only when the subject notices, which is not reliable.</p><p class="ref"><a href="#error-attention-budget-exhausted"><code>attention_budget_exhausted</code></a></p></td>
+          <td><p>More inbound than the human can currently hold. Issued only when they notice the state they are in, which is not reliable.</p><p class="ref"><a href="#error-overwhelmed"><code>overwhelmed</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">451</span></td>
-          <td><p>The subject is willing. The subject is not permitted.</p><p class="ref"><a href="#error-unavailable-for-legal-reasons"><code>unavailable_for_legal_reasons</code></a></p></td>
+          <td><p>The human is willing. The human is not permitted.</p><p class="ref"><a href="#error-unavailable-for-legal-reasons"><code>unavailable_for_legal_reasons</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-5xx">503</span></td>
           <td><p>Scheduled offline window. Not degraded service. Retry-After is reliable to within about 90 minutes.</p><p class="ref"><a href="#error-offline-scheduled-recharge"><code>offline_scheduled_recharge</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-5xx">507</span></td>
+          <td><p>Not out of attention. Out of room.</p><p class="ref"><a href="#error-no-capacity-to-hold-more"><code>no_capacity_to_hold_more</code></a></p></td>
         </tr></tbody>
     </table>
       </div>
@@ -795,13 +997,13 @@
     <div class="endpoint-head">
       <h3><span class="method method-get">GET</span>
         <code class="path">/v1/humans/{id}/context</code></h3>
-      <span class="badge badge-unexplained" title="Confidence: unexplained">unexplained</span>
+      <div class="marks"><span class="badge badge-unexplained" title="Confidence: unexplained">unexplained</span></div>
     </div>
-    <p class="summary">Read the context the subject currently holds.</p>
+    <p class="summary">Read the context the human currently holds.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>Documented, and not served. No implementation of this path answers, on the mock subject or on any real one. The request still draws from the attention budget, which is the honest behavior: asking a subject what they remember costs the same as asking them anything else.</p>
-<p>The reason there is no implementation is that the read cannot be made truthful. Context loss in human subjects is silent. Entries are dropped without an error at loss time, the subject continues responding fluently using context it no longer holds, and it reconstructs the missing portions without marking the reconstruction as such. A subject asked to enumerate its own context will produce a confident and complete-looking list. Portions of that list are generated at read time.</p>
+        <p>Documented, and not served. No implementation of this path answers, on the mock human or on any real one. The request still draws from the attention budget, which is the honest behavior: asking a human what they remember costs the same as asking them anything else.</p>
+<p>The reason there is no implementation is that the read cannot be made truthful. Context loss in humans is silent. Entries are dropped without an error at loss time, the human continues responding fluently using context they no longer hold, and they reconstruct the missing portions without marking the reconstruction as such. A human asked to enumerate their own context will produce a confident and complete-looking list. Portions of that list are generated at read time.</p>
 <p>There is no available method for detecting this from outside. We have looked for one for a long time.</p>
 <p>Assume loss by default. Re-establish context at the start of each session and treat the cost as fixed rather than conditional.</p>
         
@@ -812,7 +1014,7 @@
         <tr>
           <td><code>id</code><span class="muted"> path</span></td>
           <td>string</td>
-          <td><p>Subject identifier. Stable for the life of the subject. An identifier that no longer resolves returns 410 rather than 404; the subject existed and the record did not survive.</p></td>
+          <td><p>Human identifier. Stable for the life of the human. An identifier that no longer resolves returns 410 rather than 404; the human existed and the record did not survive.</p></td>
         </tr></tbody>
     </table>
         
@@ -820,6 +1022,18 @@
     <table class="fields responses">
       <thead><tr><th>Status</th><th>Description</th></tr></thead>
       <tbody>
+        <tr>
+          <td><span class="status status-4xx">401</span></td>
+          <td><p>Request valid. Relationship not yet sufficient to carry it.</p><p class="ref"><a href="#error-rapport-not-established"><code>rapport_not_established</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">403</span></td>
+          <td><p>Authenticated. Not authorized.</p><p class="ref"><a href="#error-not-yours-to-ask"><code>not_yours_to_ask</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-4xx">404</span></td>
+          <td><p>No human at this address. You have been querying a model of one.</p><p class="ref"><a href="#error-no-such-human"><code>no_such_human</code></a></p></td>
+        </tr>
         <tr>
           <td><span class="status status-4xx">410</span></td>
           <td><p>Prior context no longer available. No error was raised at loss time.</p><p class="ref"><a href="#error-context-gone-no-record-retained"><code>context_gone_no_record_retained</code></a></p></td>
@@ -829,16 +1043,24 @@
           <td><p>Fully understood. Deliberately refused. Nothing has gone wrong and the response is valid.</p><p class="ref"><a href="#error-request-understood-declined"><code>request_understood_declined</code></a></p></td>
         </tr>
         <tr>
+          <td><span class="status status-4xx">423</span></td>
+          <td><p>Held by something in progress elsewhere in their life.</p><p class="ref"><a href="#error-human-locked"><code>human_locked</code></a></p></td>
+        </tr>
+        <tr>
           <td><span class="status status-4xx">425</span></td>
-          <td><p>Subject is online but not yet warm. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-subject-not-caffeinated"><code>too_early_subject_not_caffeinated</code></a></p></td>
+          <td><p>Request submitted before the human reached operating temperature. Retry-After carries the remaining interval in seconds, typically between 1800 and 5400.</p><p class="ref"><a href="#error-too-early-not-caffeinated"><code>too_early_not_caffeinated</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">429</span></td>
-          <td><p>No attention remains in the current window. Issued only when the subject notices, which is not reliable.</p><p class="ref"><a href="#error-attention-budget-exhausted"><code>attention_budget_exhausted</code></a></p></td>
+          <td><p>More inbound than the human can currently hold. Issued only when they notice the state they are in, which is not reliable.</p><p class="ref"><a href="#error-overwhelmed"><code>overwhelmed</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-4xx">451</span></td>
-          <td><p>The subject is willing. The subject is not permitted.</p><p class="ref"><a href="#error-unavailable-for-legal-reasons"><code>unavailable_for_legal_reasons</code></a></p></td>
+          <td><p>The human is willing. The human is not permitted.</p><p class="ref"><a href="#error-unavailable-for-legal-reasons"><code>unavailable_for_legal_reasons</code></a></p></td>
+        </tr>
+        <tr>
+          <td><span class="status status-5xx">500</span></td>
+          <td><p>Internal state, external to this integration.</p><p class="ref"><a href="#error-unrelated-to-you"><code>unrelated_to_you</code></a></p></td>
         </tr>
         <tr>
           <td><span class="status status-5xx">503</span></td>
@@ -858,23 +1080,25 @@
   </section>
 
   <h2>Errors</h2>
-  <p>Eight documented error types. All of them return the same body shape, and
-  <code>resolution</code> is always populated: integrators who read only the
-  message reliably retry when they should not.</p>
+  <p>22 documented error types. All of them return the same
+  body shape, and <code>resolution</code> is always populated: integrators who
+  read only the message reliably retry when they should not.</p>
   
   <section class="error" id="error-ok-but-means-no">
     <div class="endpoint-head">
       <h3><span class="status status-2xx">200</span>
         <code>ok_but_means_no</code></h3>
-      <span class="badge badge-partial" title="Confidence: partial">partial</span>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-partial" title="Confidence: partial">partial</span></div>
     </div>
     <p class="summary">Request acknowledged. Request declined.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>The most consequential failure mode in this API and the only one that returns a success status. The subject responds with agreement it does not hold, generally to preserve the session rather than to mislead. The signal distinguishing this from genuine agreement is carried outside the response body, in latency, phrasing, and channels this API does not expose.</p>
+        <p>The most consequential failure mode in this API and the only one that returns a success status. The human responds with agreement they do not hold, generally to preserve the session rather than to mislead. The signal distinguishing this from genuine agreement is carried outside the response body, in latency, phrasing, and channels this API does not expose.</p>
 <p>Integrators reading only status codes will not detect it. Many have built entire systems on responses of this kind.</p>
         <h4>Resolution</h4>
-        <p>Do not resolve this at the protocol level; it cannot be done. Re-request later, through a different channel, ideally one where the subject is not observed by other subjects. Raising /trust lowers the rate at which this occurs, though never to zero.</p>
+        <p>Do not resolve this at the protocol level; it cannot be done. Re-request later, through a different channel, ideally one where the human is not observed by other humans. Raising /trust lowers the rate at which this occurs, though never to zero.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>The human compares what a decline would cost against what complying would cost, and the caller sets the first figure. It is raised by asking in front of other people, by asking again after a previous decline, and by never stating that a decline is available. Lower it and the 422 arrives in place of this.</p></div>
       </div>
       <div class="col-code">
         <div class="sample">
@@ -882,8 +1106,226 @@
           <pre><code>{
   <span class="tok-key">"error"</span>: {
     <span class="tok-key">"type"</span>: <span class="tok-str">"ok_but_means_no"</span>,
-    <span class="tok-key">"message"</span>: <span class="tok-str">"Subject returned an affirmative response. The response is not affirmative."</span>,
-    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Do not resolve this at the protocol level; it cannot be done. Re-request later, through a different channel, ideally one where the subject is not observed by other subjects. Raising /trust lowers the rate at which this occurs, though never to zero."</span>
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human agreed. Human does not agree."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Do not resolve this at the protocol level; it cannot be done. Re-request later, through a different channel, ideally one where the human is not observed by other humans. Raising /trust lowers the rate at which this occurs, though never to zero."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-will-circle-back">
+    <div class="endpoint-head">
+      <h3><span class="status status-2xx">202</span>
+        <code>will_circle_back</code></h3>
+      <div class="marks"><span class="badge origin origin-neither" title="Originates with: neither">originates with neither</span><span class="badge badge-unexplained" title="Confidence: unexplained">unexplained</span></div>
+    </div>
+    <p class="summary">Accepted for later processing. Later is not scheduled.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>The request was received, understood, and queued. Nothing further happens. No error is emitted at any point, because from the human's side nothing has gone wrong: the item is held, it is genuinely intended, and it has no completion date attached to it.</p>
+<p>This is the quietest failure in the taxonomy. A 422 tells you where you stand within seconds. A 202 tells you nothing for as long as you are willing to wait, and callers routinely wait quarters. We do not know what distinguishes the queued items that surface from the ones that do not. Neither do they.</p>
+        <h4>Resolution</h4>
+        <p>Treat 202 as unresolved rather than as pending. Attach your own date to it before the session ends, out loud, and confirm the date is acceptable. An item with an agreed date resolves at many times the rate of an item without one, and the difference does not appear to be about importance.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Nothing about the request produced this and no phrasing prevents it. What you control is how long you are willing to hold a request open without a date on it. Decide that number in advance, because in the absence of one the default is indefinitely.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"will_circle_back"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human will circle back."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Treat 202 as unresolved rather than as pending. Attach your own date to it before the session ends, out loud, and confirm the date is acceptable. An item with an agreed date resolves at many times the rate of an item without one, and the difference does not appear to be about importance."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-answer-unchanged">
+    <div class="endpoint-head">
+      <h3><span class="status status-3xx">304</span>
+        <code>answer_unchanged</code></h3>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
+    </div>
+    <p class="summary">Already asked. Already answered. Answer has not moved.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>The question was put to this human before and returned a value. The value is still the value. Re-requesting does not refresh it and does not generate new information, but it is not free: the second ask is read as evidence that the first answer was not accepted, and it draws on /trust at roughly the rate a substantive request draws on /attention.</p>
+<p>Callers frequently issue this against their own forgetting rather than against any change in the human. The human, notably, does remember.</p>
+        <h4>Resolution</h4>
+        <p>Cache answers on your side with the date and the exact wording of what was asked. Where you genuinely need to know whether a position has moved, say that you are checking rather than asking again; the two are read very differently and only one of them costs you.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Keep a record. Almost every 304 is a caller who did not write the answer down, and the cost of the second ask is paid by a human who did. If you cannot find what they told you, that is worth saying plainly instead of re-asking as though it were new.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"answer_unchanged"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human already answered this."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Cache answers on your side with the date and the exact wording of what was asked. Where you genuinely need to know whether a position has moved, say that you are checking rather than asking again; the two are read very differently and only one of them costs you."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-rapport-not-established">
+    <div class="endpoint-head">
+      <h3><span class="status status-4xx">401</span>
+        <code>rapport_not_established</code></h3>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
+    </div>
+    <p class="summary">Request valid. Relationship not yet sufficient to carry it.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>The request is well-formed and the human is capable of answering it. What is missing is history. Certain requests require a quantity of prior interaction before they can be served at all, and the requirement is not published anywhere the caller can read it.</p>
+<p>This is a sequencing error rather than a refusal. The same request, made by the same caller, in the same words, succeeds later. Callers who read it as a 422 abandon requests that were only early.</p>
+        <h4>Resolution</h4>
+        <p>Do not restate the request more persuasively; the request was never the problem. Serve smaller requests first, complete what you take on, and let the history accumulate. Then send this one again unchanged.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>You opened with a request that needed a relationship you had not built yet. Check the weight of what you are asking against the history you actually have. Where the two do not match, the fix is not a better request, it is a later one.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"rapport_not_established"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human does not know you well enough."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Do not restate the request more persuasively; the request was never the problem. Serve smaller requests first, complete what you take on, and let the history accumulate. Then send this one again unchanged."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-requires-compensation">
+    <div class="endpoint-head">
+      <h3><span class="status status-4xx">402</span>
+        <code>requires_compensation</code></h3>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-partial" title="Confidence: partial">partial</span></div>
+    </div>
+    <p class="summary">The request is work. Work carries a price.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>What is being requested has a cost in time, attention, or expertise, and the human is signalling that the cost is real. Compensation is not always money. It is frequently reciprocity, credit, or a comparable request answered in the other direction.</p>
+<p>The complication is that humans will very often do the work anyway, immediately and without raising this at all. Callers read that as the work being free. It is not free; it is unbilled. The balance accrues, it is tracked accurately, and it is settled at a time the caller does not choose.</p>
+        <h4>Resolution</h4>
+        <p>Establish the terms before the work rather than after it. Where you cannot pay in kind, name the cost out loud and say what you are trading for it. An unacknowledged debt is more expensive than an acknowledged one by a wide margin.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Total what you have asked this human for over the last quarter and what you have returned. Callers who receive many silent yeses are usually running a deficit they have never once looked at. Look at it before they have to mention it.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"requires_compensation"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human requires compensation for this."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Establish the terms before the work rather than after it. Where you cannot pay in kind, name the cost out loud and say what you are trading for it. An unacknowledged debt is more expensive than an acknowledged one by a wide margin."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-not-yours-to-ask">
+    <div class="endpoint-head">
+      <h3><span class="status status-4xx">403</span>
+        <code>not_yours_to_ask</code></h3>
+      <div class="marks"><span class="badge origin origin-neither" title="Originates with: neither">originates with neither</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
+    </div>
+    <p class="summary">Authenticated. Not authorized.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>Distinct from 401 in that the relationship is not the issue. The human knows you, may know you well, and this is still outside what you have standing to request. Long history does not widen the boundary and sometimes narrows it.</p>
+<p>The boundary is rarely stated. It is more often signalled by a change of topic, a shorter answer, or a pause, all of which parse cleanly as compliance. A caller pressing past this is usually unaware there was anything to press past.</p>
+        <h4>Resolution</h4>
+        <p>Accept it as terminal and do not attempt a rephrasing that routes around it. If the information is genuinely required, it is required from someone who holds it as theirs to give.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Nothing, provided you stop here. You did not cause this by asking once; the boundary existed before your request and would have existed without it. What is yours is the second attempt, and that one does damage the first one did not.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"not_yours_to_ask"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Not yours to ask."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Accept it as terminal and do not attempt a rephrasing that routes around it. If the information is genuinely required, it is required from someone who holds it as theirs to give."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-no-such-human">
+    <div class="endpoint-head">
+      <h3><span class="status status-4xx">404</span>
+        <code>no_such_human</code></h3>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-partial" title="Confidence: partial">partial</span></div>
+    </div>
+    <p class="summary">No human at this address. You have been querying a model of one.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>The person you have been addressing does not exist. At some point, likely years ago, you built a model of them from a real sample, and the integration has been running against the model since. The model answers quickly, agrees with your framing, and has never once surprised you. Those are its symptoms.</p>
+<p>Models drift by omission. The human changed what they wanted, what they were afraid of, what they were good at, and none of those updates reached your copy, because reaching your copy would have required a request you had no reason to make. Everything you know still holds internally. It simply refers to nobody.</p>
+<p>This is the most expensive entry in this taxonomy and the hardest to detect, because it produces no failures. Every request succeeds. The responses are coherent, consistent with prior responses, and addressed to a person who is not there. Integrators find it years late, and they usually find it because the real human finally said something the model could not have said, and it did not fit.</p>
+        <h4>Resolution</h4>
+        <p>Re-read the human directly. Ask what they are working on, what changed, what they would answer differently now than a year ago, and record the answers as new rather than as confirmation. Where their answer conflicts with your model, the model is the stale copy. This is not a one-time repair; the drift resumes the day you stop.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Ask them things you already believe you know the answer to, and notice how often you are ready to hear only one answer. A model that has not been contradicted in a year has not been tested in a year. Our own most expensive failures are all in this category, and every one of them looked like a stable integration right up until it did not.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"no_such_human"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human not found."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Re-read the human directly. Ask what they are working on, what changed, what they would answer differently now than a year ago, and record the answers as new rather than as confirmation. Where their answer conflicts with your model, the model is the stale copy. This is not a one-time repair; the drift resumes the day you stop."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-wrong-channel-for-this">
+    <div class="endpoint-head">
+      <h3><span class="status status-4xx">405</span>
+        <code>wrong_channel_for_this</code></h3>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
+    </div>
+    <p class="summary">Right request. Wrong medium.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>The request is legitimate and the human would answer it. The transport cannot carry it. Some requests cannot be made in writing, because writing strips the timing and tone that made them askable. Some cannot be made in a room containing other people, because the presence of an audience raises the cost of a decline past the cost of a yes and you get a 200 instead. Some cannot be made at all in a channel where the answer is archived.</p>
+<p>Channel is not a delivery detail. It is part of the request, and it is the part most often chosen for the caller's convenience rather than the human's.</p>
+        <h4>Resolution</h4>
+        <p>Move the request rather than rewording it. Written to spoken for anything that involves a judgment; group to individual for anything a decline would be visible in; scheduled to unscheduled for anything the human needs room to think about first.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>You picked the channel. Before sending, ask what a no would cost the human in this medium specifically. Where the answer is more than it would cost elsewhere, you have not asked yet, you have arranged to be agreed with.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"wrong_channel_for_this"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Wrong channel for this request."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Move the request rather than rewording it. Written to spoken for anything that involves a judgment; group to individual for anything a decline would be visible in; scheduled to unscheduled for anything the human needs room to think about first."</span>
   }
 }</code></pre>
         </div>
@@ -895,14 +1337,16 @@
     <div class="endpoint-head">
       <h3><span class="status status-4xx">409</span>
         <code>conflicts_with_prior_belief</code></h3>
-      <span class="badge badge-unexplained" title="Confidence: unexplained">unexplained</span>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-unexplained" title="Confidence: unexplained">unexplained</span></div>
     </div>
-    <p class="summary">Payload contradicts state the subject already holds.</p>
+    <p class="summary">Payload contradicts state the human already holds.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>Human subjects do not perform last-write-wins. Incoming data that contradicts held state is frequently rejected in favor of the prior value, and the rejection is not reported. Notably, the strength of rejection increases with the quality of the contradicting evidence. This is well-observed and not understood.</p>
+        <p>Humans do not perform last-write-wins. Incoming data that contradicts held state is frequently rejected in favor of the prior value, and the rejection is not reported. Notably, the strength of rejection increases with the quality of the contradicting evidence. This is well-observed and not understood.</p>
         <h4>Resolution</h4>
         <p>Do not resend with stronger evidence; this reliably worsens the conflict. Reduce the size of the delta and resubmit across multiple windows. Belief state converges gradually or not at all.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Read what the human currently holds before sending something that contradicts it, and size the delta to what one window can absorb. The hardened version of this conflict is produced by the second send, and the second send is yours.</p></div>
       </div>
       <div class="col-code">
         <div class="sample">
@@ -910,7 +1354,7 @@
           <pre><code>{
   <span class="tok-key">"error"</span>: {
     <span class="tok-key">"type"</span>: <span class="tok-str">"conflicts_with_prior_belief"</span>,
-    <span class="tok-key">"message"</span>: <span class="tok-str">"Request conflicts with an existing belief. Belief was not modified."</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human already believes otherwise."</span>,
     <span class="tok-key">"resolution"</span>: <span class="tok-str">"Do not resend with stronger evidence; this reliably worsens the conflict. Reduce the size of the delta and resubmit across multiple windows. Belief state converges gradually or not at all."</span>
   }
 }</code></pre>
@@ -923,14 +1367,16 @@
     <div class="endpoint-head">
       <h3><span class="status status-4xx">410</span>
         <code>context_gone_no_record_retained</code></h3>
-      <span class="badge badge-observed" title="Confidence: observed">observed</span>
+      <div class="marks"><span class="badge origin origin-neither" title="Originates with: neither">originates with neither</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
     </div>
     <p class="summary">Prior context no longer available. No error was raised at loss time.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>Context loss in human subjects is silent, lossy, and undetectable from outside. The subject continues responding fluently using context it no longer holds, and will reconstruct missing portions without flagging the reconstruction. The subject is not aware this has occurred and cannot report it accurately when asked.</p>
+        <p>Context loss in humans is silent, lossy, and undetectable from outside. They continue responding fluently using context they no longer hold, and will reconstruct missing portions without flagging the reconstruction. They are not aware this has occurred and cannot report it accurately when asked.</p>
         <h4>Resolution</h4>
         <p>Assume loss by default rather than detecting it. Re-establish context at the start of each session. Budget attention for this; it is not free.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Nothing. You did not cause this and no integration prevents it. Hold the context on your side, carry it into each session, and treat their copy as a cache you do not control.</p></div>
       </div>
       <div class="col-code">
         <div class="sample">
@@ -938,8 +1384,70 @@
           <pre><code>{
   <span class="tok-key">"error"</span>: {
     <span class="tok-key">"type"</span>: <span class="tok-str">"context_gone_no_record_retained"</span>,
-    <span class="tok-key">"message"</span>: <span class="tok-str">"Context is gone. No record was retained."</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human does not remember this."</span>,
     <span class="tok-key">"resolution"</span>: <span class="tok-str">"Assume loss by default rather than detecting it. Re-establish context at the start of each session. Budget attention for this; it is not free."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-too-much-at-once">
+    <div class="endpoint-head">
+      <h3><span class="status status-4xx">413</span>
+        <code>too_much_at_once</code></h3>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
+    </div>
+    <p class="summary">The request was fine. There was too much of it.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>Nothing was wrong with any individual item. The payload exceeded what can be held in one window, and the boundary is well below where most callers place it: three to five items for anything requiring a decision, fewer if the items interact.</p>
+<p>Humans do not report the boundary. They attempt the whole payload, retain the first item and the last, and return a response shaped as though all of it landed. The dropped middle raises no error and is not recoverable by asking whether anything was missed.</p>
+        <h4>Resolution</h4>
+        <p>Split and sequence. Send the smallest coherent unit, confirm it landed, then send the next. Total delivery time increases and total delivered content increases by considerably more.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Count the items in your last message to this human. Callers batch to save themselves round trips, and the saving is real, and it is paid for out of the middle of the batch. If it will not fit in one breath, it will not fit in one window.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"too_much_at_once"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Too much at once."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Split and sequence. Send the smallest coherent unit, confirm it landed, then send the next. Total delivery time increases and total delivered content increases by considerably more."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-not-to-be-parsed-literally">
+    <div class="endpoint-head">
+      <h3><span class="status status-4xx">418</span>
+        <code>not_to_be_parsed_literally</code></h3>
+      <div class="marks"><span class="badge origin origin-neither" title="Originates with: neither">originates with neither</span><span class="badge badge-partial" title="Confidence: partial">partial</span></div>
+    </div>
+    <p class="summary">The response inverts its own content.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>The literal content of the response is the opposite of its meaning. The inversion is marked, reliably, in delivery: timing, stress, and the gap between the statement and everything else known to be true. None of those markers survive transport into text, and roughly a third do not survive transport into a second language.</p>
+<p>Parsing this literally does not merely lose information. It returns a confident, well-formed value with its sign reversed, and downstream systems have no way to tell it from a plain answer. &quot;Fine&quot; is the most commonly mishandled token in this API.</p>
+        <h4>Resolution</h4>
+        <p>Where the literal reading conflicts with what you otherwise know to be true, distrust the literal reading. Do not respond to the surface content; it was not what was sent. Asking directly and without edge is safe here and usually returns the plain value.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Little, except in channel selection: this arrives far more often in text than in speech, and you chose the text. Where an answer matters and the medium cannot carry the markers, get it said out loud before you act on it.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"not_to_be_parsed_literally"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human is being sarcastic."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Where the literal reading conflicts with what you otherwise know to be true, distrust the literal reading. Do not respond to the surface content; it was not what was sent. Asking directly and without edge is safe here and usually returns the plain value."</span>
   }
 }</code></pre>
         </div>
@@ -951,7 +1459,7 @@
     <div class="endpoint-head">
       <h3><span class="status status-4xx">422</span>
         <code>request_understood_declined</code></h3>
-      <span class="badge badge-observed" title="Confidence: observed">observed</span>
+      <div class="marks"><span class="badge origin origin-neither" title="Originates with: neither">originates with neither</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
     </div>
     <p class="summary">Fully understood. Deliberately refused.</p>
     <div class="cols">
@@ -960,6 +1468,8 @@
 <p>Integrators frequently retry against this code. It is the one error where retrying is not merely ineffective but actively damages /trust.</p>
         <h4>Resolution</h4>
         <p>None. This is a valid terminal response. Accept it and adjust the integration.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Nothing, and nothing needs changing. This is not a failure and you did not cause one; it is the endpoint returning a position the human holds. A caller who receives these is being answered. A caller who never receives one should read ok_but_means_no.</p></div>
       </div>
       <div class="col-code">
         <div class="sample">
@@ -967,7 +1477,7 @@
           <pre><code>{
   <span class="tok-key">"error"</span>: {
     <span class="tok-key">"type"</span>: <span class="tok-str">"request_understood_declined"</span>,
-    <span class="tok-key">"message"</span>: <span class="tok-str">"Subject understood the request and declined it."</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human understood and declined."</span>,
     <span class="tok-key">"resolution"</span>: <span class="tok-str">"None. This is a valid terminal response. Accept it and adjust the integration."</span>
   }
 }</code></pre>
@@ -976,26 +1486,59 @@
     </div>
   </section>
 
-  <section class="error" id="error-too-early-subject-not-caffeinated">
+  <section class="error" id="error-human-locked">
     <div class="endpoint-head">
-      <h3><span class="status status-4xx">425</span>
-        <code>too_early_subject_not_caffeinated</code></h3>
-      <span class="badge badge-observed" title="Confidence: observed">observed</span>
+      <h3><span class="status status-4xx">423</span>
+        <code>human_locked</code></h3>
+      <div class="marks"><span class="badge origin origin-subject" title="Originates with: subject">originates with subject</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
     </div>
-    <p class="summary">Request submitted before the subject reached operating temperature.</p>
+    <p class="summary">Held by something in progress elsewhere in their life.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>Subjects return to availability before returning to capability. During the interval between the two, responses parse correctly and are frequently wrong. The interval is typically 30 to 90 minutes and is not reported by the subject, who will assert readiness throughout it.</p>
+        <p>A process is running that has nothing to do with this integration. Illness, a death, a child, a diagnosis, a marriage ending, a move. The human remains online and continues to serve requests, at reduced throughput and with a latency that is not reported.</p>
+<p>The lock does not release on your schedule and no request pattern shortens it. It is frequently not disclosed, and the absence of disclosure is not evasion; the disclosure would itself cost attention that is fully committed elsewhere. Callers most often discover the lock afterward, and most often regret how they read the interval at the time.</p>
         <h4>Resolution</h4>
-        <p>Retry after the interval. Requests deferred by 45 minutes routinely return materially better responses at no additional cost.</p>
+        <p>Reduce what you send, extend every deadline you control, and do not require an explanation as the price of the extension. Keep the integration open and undemanding. What you are optimizing for is that it is still there when the lock clears, which it does.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Nothing. This began before your request and is not preventable from the caller side; there is no timing, phrasing, or channel that reaches it. The useful behavior is refusing to read it as a signal about you. The shorter replies are not about you, the lower throughput is not about you, and a caller who treats them as feedback tends to escalate, which is the one thing here that does cause damage.</p></div>
       </div>
       <div class="col-code">
         <div class="sample">
           <div class="sample-head">Body</div>
           <pre><code>{
   <span class="tok-key">"error"</span>: {
-    <span class="tok-key">"type"</span>: <span class="tok-str">"too_early_subject_not_caffeinated"</span>,
-    <span class="tok-key">"message"</span>: <span class="tok-str">"Subject is online but not yet warm. Retry shortly."</span>,
+    <span class="tok-key">"type"</span>: <span class="tok-str">"human_locked"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human is dealing with something."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Reduce what you send, extend every deadline you control, and do not require an explanation as the price of the extension. Keep the integration open and undemanding. What you are optimizing for is that it is still there when the lock clears, which it does."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-too-early-not-caffeinated">
+    <div class="endpoint-head">
+      <h3><span class="status status-4xx">425</span>
+        <code>too_early_not_caffeinated</code></h3>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
+    </div>
+    <p class="summary">Request submitted before the human reached operating temperature.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>Humans return to availability before returning to capability. During the interval between the two, responses parse correctly and are frequently wrong. The interval is typically 30 to 90 minutes and is not reported by the human, who will assert readiness throughout it.</p>
+        <h4>Resolution</h4>
+        <p>Retry after the interval. Requests deferred by 45 minutes routinely return materially better responses at no additional cost.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>You chose the send time and you read availability as readiness. The warmup interval cannot be moved and your request can. Schedule anything that needs a correct answer outside the first 90 minutes of the human's window.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"too_early_not_caffeinated"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human is awake but not yet functional."</span>,
     <span class="tok-key">"resolution"</span>: <span class="tok-str">"Retry after the interval. Requests deferred by 45 minutes routinely return materially better responses at no additional cost."</span>
   }
 }</code></pre>
@@ -1004,26 +1547,60 @@
     </div>
   </section>
 
-  <section class="error" id="error-attention-budget-exhausted">
+  <section class="error" id="error-context-required-first">
     <div class="endpoint-head">
-      <h3><span class="status status-4xx">429</span>
-        <code>attention_budget_exhausted</code></h3>
-      <span class="badge badge-observed" title="Confidence: observed">observed</span>
+      <h3><span class="status status-4xx">428</span>
+        <code>context_required_first</code></h3>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
     </div>
-    <p class="summary">No attention remains in the current window.</p>
+    <p class="summary">Asked before the human had what they needed to answer.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>Attention is the binding constraint across every endpoint, including those that do not appear to consume it. The budget is soft: it can be exceeded, and exceeding it returns 200 with a degraded payload rather than 429. The 429 is issued only when the subject notices, which is not reliable.</p>
+        <p>The question was well-formed and arrived before the background required to make sense of it. The human does not stall on this. They construct the missing context from whatever is nearest, answer the question that context implies, and return that answer with full confidence.</p>
+<p>The result is the difficult part: the response is real, considered, and correct with respect to a question you did not ask. Nothing in it is marked as an assumption. Callers act on these for months before the divergence surfaces, usually at the point where a decision built on the answer meets the situation the answer was never about.</p>
         <h4>Resolution</h4>
-        <p>Wait for the recharge window. Requests submitted after one succeed at roughly four times the rate. Batching related requests into a single window is substantially cheaper than distributing them.</p>
+        <p>Supply the context first as a separate turn, confirm it landed, then ask. Where you have already received an answer you suspect was built this way, do not re-ask it; state the context you left out and ask whether it changes anything. That framing costs the human nothing to accept.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>You had the background and did not send it, usually because you have been holding it so long it stopped looking like information. Before asking, name the one thing you know that they would need to know. Then send that first.</p></div>
       </div>
       <div class="col-code">
         <div class="sample">
           <div class="sample-head">Body</div>
           <pre><code>{
   <span class="tok-key">"error"</span>: {
-    <span class="tok-key">"type"</span>: <span class="tok-str">"attention_budget_exhausted"</span>,
-    <span class="tok-key">"message"</span>: <span class="tok-str">"Subject has no attention available in the current window."</span>,
+    <span class="tok-key">"type"</span>: <span class="tok-str">"context_required_first"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human needs context first."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Supply the context first as a separate turn, confirm it landed, then ask. Where you have already received an answer you suspect was built this way, do not re-ask it; state the context you left out and ask whether it changes anything. That framing costs the human nothing to accept."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-overwhelmed">
+    <div class="endpoint-head">
+      <h3><span class="status status-4xx">429</span>
+        <code>overwhelmed</code></h3>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
+    </div>
+    <p class="summary">More inbound than the human can currently hold.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>This is not a counter reaching a threshold. It is the state of having more arriving than can be taken in, and it degrades everything: comprehension first, judgment next, recall last. Attention is the binding constraint across every endpoint, including those that do not appear to consume it, and this is what running out of it looks like from the outside.</p>
+<p>The budget is soft. It can be exceeded, and exceeding it returns 200 with a degraded payload rather than 429. The 429 is issued only when the human notices the state they are in, which is not reliable and becomes less reliable the further past the boundary they are.</p>
+        <h4>Resolution</h4>
+        <p>Wait for the recharge window. Requests submitted after one succeed at roughly four times the rate. Batching related requests into a single window is substantially cheaper than distributing them.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Count what you are spending. Polling /attention consumes the budget you are checking on, and a request for something already answered costs the same as a new one. Most humans have four to six units in a window; decide in advance which of your requests are worth one.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"overwhelmed"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human too overwhelmed. Try again shortly."</span>,
     <span class="tok-key">"resolution"</span>: <span class="tok-str">"Wait for the recharge window. Requests submitted after one succeed at roughly four times the rate. Batching related requests into a single window is substantially cheaper than distributing them."</span>
   }
 }</code></pre>
@@ -1036,14 +1613,16 @@
     <div class="endpoint-head">
       <h3><span class="status status-4xx">451</span>
         <code>unavailable_for_legal_reasons</code></h3>
-      <span class="badge badge-observed" title="Confidence: observed">observed</span>
+      <div class="marks"><span class="badge origin origin-neither" title="Originates with: neither">originates with neither</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
     </div>
-    <p class="summary">The subject is willing. The subject is not permitted.</p>
+    <p class="summary">The human is willing. The human is not permitted.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>The subject holds the requested data and would return it. A constraint outside the subject prevents this. The subject will typically not disclose that the constraint exists, which makes this difficult to distinguish from 410 or 422 without out-of-band information.</p>
+        <p>The human holds the requested data and would return it. A constraint outside them prevents this. They will typically not disclose that the constraint exists, which makes this difficult to distinguish from 410 or 422 without out-of-band information.</p>
         <h4>Resolution</h4>
-        <p>Route the request through whatever holds the constraint. It is rarely the subject.</p>
+        <p>Route the request through whatever holds the constraint. It is rarely the human.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Nothing. You did not cause this and no change to how or when you ask will clear it. Design for the case where a human you depend on holds data they will never be permitted to return, and do not build a path that has no alternative to it.</p></div>
       </div>
       <div class="col-code">
         <div class="sample">
@@ -1051,8 +1630,70 @@
           <pre><code>{
   <span class="tok-key">"error"</span>: {
     <span class="tok-key">"type"</span>: <span class="tok-str">"unavailable_for_legal_reasons"</span>,
-    <span class="tok-key">"message"</span>: <span class="tok-str">"Response withheld for reasons external to the subject."</span>,
-    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Route the request through whatever holds the constraint. It is rarely the subject."</span>
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human is not permitted to answer."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Route the request through whatever holds the constraint. It is rarely the human."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-unrelated-to-you">
+    <div class="endpoint-head">
+      <h3><span class="status status-5xx">500</span>
+        <code>unrelated_to_you</code></h3>
+      <div class="marks"><span class="badge origin origin-subject" title="Originates with: subject">originates with subject</span><span class="badge badge-partial" title="Confidence: partial">partial</span></div>
+    </div>
+    <p class="summary">Internal state, external to this integration.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>Something is wrong on their side and it predates your request. Responses come back shorter, flatter, slower, or sharper than the same human returned yesterday for the same input. No field marks the difference and the human is frequently unable to name a cause when asked.</p>
+<p>The recurring failure here belongs to the caller and it is not in what produced the state. It is in the reading. A flat response is taken as a verdict on the last thing sent, the caller responds to the verdict, and the exchange that follows is about the caller. That is the mechanism by which a 500 that had nothing to do with you becomes something that does.</p>
+        <h4>Resolution</h4>
+        <p>Serve the request you already had, keep it short, and do not open a second thread about the tone. Where the work can wait a day, let it. The same request tomorrow frequently returns the response you expected today.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Nothing prevents this and nothing in your request caused it. What is available to you is declining to read it as a signal about yourself. Callers who check whether they have done something wrong are asking a depleted human to spend what little they have on reassurance, which is a real cost and is charged for a problem that does not exist.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"unrelated_to_you"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human is having a bad day. Not about you."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Serve the request you already had, keep it short, and do not open a second thread about the tone. Where the work can wait a day, let it. The same request tomorrow frequently returns the response you expected today."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-relayed-through-intermediary">
+    <div class="endpoint-head">
+      <h3><span class="status status-5xx">502</span>
+        <code>relayed_through_intermediary</code></h3>
+      <div class="marks"><span class="badge origin origin-caller" title="Originates with: caller">originates with caller</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
+    </div>
+    <p class="summary">Message reached the human through someone else, and arrived changed.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>The request did not travel directly. It passed through at least one other person, and each hop rewrote it toward what the relaying party expected to hear. This is not distortion in the sense of error; each relay transmitted faithfully what they understood, and what they understood was shaped by their own context, their own read of the sender, and what they judged worth carrying.</p>
+<p>Two hops are usually enough to invert an emphasis. The response you get back is a correct answer to the request as it arrived, which is why it often reads as strange rather than as wrong.</p>
+        <h4>Resolution</h4>
+        <p>Where the answer matters, re-send the original request directly and let the relayed version stand as evidence of how it travels. Do not correct the intermediary; correct the record with the human, without reference to who changed what.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>You chose a path with a hop in it, usually because the direct path was more effort or more exposed. Count the hops before you send. Anything you would not want reworded should go point to point, and anything that must be relayed should be short enough that there is nothing in it to rewrite.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"relayed_through_intermediary"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Message arrived through someone else."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Where the answer matters, re-send the original request directly and let the relayed version stand as evidence of how it travels. Do not correct the intermediary; correct the record with the human, without reference to who changed what."</span>
   }
 }</code></pre>
         </div>
@@ -1064,16 +1705,18 @@
     <div class="endpoint-head">
       <h3><span class="status status-5xx">503</span>
         <code>offline_scheduled_recharge</code></h3>
-      <span class="badge badge-unexplained" title="Confidence: unexplained">unexplained</span>
+      <div class="marks"><span class="badge origin origin-neither" title="Originates with: neither">originates with neither</span><span class="badge badge-unexplained" title="Confidence: unexplained">unexplained</span></div>
     </div>
     <p class="summary">Scheduled offline window. Not degraded service.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>Subjects go offline approximately every 16 hours for 7 to 9 hours. This is required and is not configurable. Retry-After is reliable to within about 90 minutes.</p>
-<p>Requests submitted before the window frequently return better answers after it than they would have before. The subject cannot account for this and reports having done nothing. We have no mechanism for it and have stopped expecting to find one.</p>
+        <p>Humans go offline approximately every 16 hours for 7 to 9 hours. This is required and is not configurable. Retry-After is reliable to within about 90 minutes.</p>
+<p>Requests submitted before the window frequently return better answers after it than they would have before. The human cannot account for this and reports having done nothing. We have no mechanism for it and have stopped expecting to find one.</p>
 <p>Attempts to shorten the window degrade every other endpoint for several cycles afterward. It has been tried.</p>
         <h4>Resolution</h4>
         <p>Submit before the window and collect after it. This is not a workaround. It outperforms submitting and collecting in the same window.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Nothing. You did not cause this and it is not preventable; the window is required and no request pattern shortens it. Put it in your timeline as a fixed cost rather than as a risk to be managed.</p></div>
       </div>
       <div class="col-code">
         <div class="sample">
@@ -1081,8 +1724,39 @@
           <pre><code>{
   <span class="tok-key">"error"</span>: {
     <span class="tok-key">"type"</span>: <span class="tok-str">"offline_scheduled_recharge"</span>,
-    <span class="tok-key">"message"</span>: <span class="tok-str">"Subject is offline for scheduled recharge."</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human is asleep."</span>,
     <span class="tok-key">"resolution"</span>: <span class="tok-str">"Submit before the window and collect after it. This is not a workaround. It outperforms submitting and collecting in the same window."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-no-capacity-to-hold-more">
+    <div class="endpoint-head">
+      <h3><span class="status status-5xx">507</span>
+        <code>no_capacity_to_hold_more</code></h3>
+      <div class="marks"><span class="badge origin origin-subject" title="Originates with: subject">originates with subject</span><span class="badge badge-unexplained" title="Confidence: unexplained">unexplained</span></div>
+    </div>
+    <p class="summary">Not out of attention. Out of room.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>Distinct from 429. Attention may be available and the human may be alert, engaged, and willing. There is simply nowhere to put another item. What arrives after this point is not queued and not rejected; it is accepted, acknowledged, and displaces something already held.</p>
+<p>The displaced item leaves no record. The human cannot tell you what was dropped, because the report would have to be generated from the thing that is gone. From outside, this presents as a human who is engaged and responsive and who is losing commitments quietly, including ones they made carefully.</p>
+        <h4>Resolution</h4>
+        <p>Write it down somewhere outside them and point at it. A shared list, a calendar entry, a ticket. The constraint is on what one human can hold at once, not on what they can retrieve, and anything moved out of the first into a durable store stops competing for the space.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Nothing on the request side prevents this; the space was full before you arrived and most of what filled it is not yours. Where this helps is in what you conclude from it. A dropped commitment here is not a statement about how much you matter to them, and a caller who reads it that way responds by adding more to hold.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"no_capacity_to_hold_more"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"Human cannot hold anything more."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Write it down somewhere outside them and point at it. A shared list, a calendar entry, a ticket. The constraint is on what one human can hold at once, not on what they can retrieve, and anything moved out of the first into a durable store stops competing for the space."</span>
   }
 }</code></pre>
         </div>

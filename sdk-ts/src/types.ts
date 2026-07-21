@@ -3,9 +3,9 @@
  *
  * These types are stricter than the wire format. That is deliberate. The wire
  * format cannot express the distinctions that cost integrators the most money —
- * agreement that is not agreement, state that is no longer true, values the
- * subject reports about itself that do not match measurement — so the type
- * system is asked to carry them instead.
+ * agreement that is not agreement, state that is no longer true, values humans
+ * report about themselves that do not match measurement — so the type system is
+ * asked to carry them instead.
  *
  * Several of the types below cannot be constructed by callers. Those are the
  * important ones.
@@ -21,17 +21,17 @@ declare const OBSERVED_VALUE: unique symbol;
 declare const SELF_REPORTED: unique symbol;
 declare const ATTENTION: unique symbol;
 
-/** Subject identifiers are opaque and are issued by nobody. */
-export type SubjectId = `hum_${string}`;
+/** Human identifiers are opaque and are issued by nobody. */
+export type HumanId = `hum_${string}`;
 
 /**
- * A value that was accurate at the moment the subject reported it.
+ * A value that was accurate at the moment the human reported it.
  *
- * Every read from a subject carries this. There is no expiry, no ETag, and no
- * revalidation endpoint, because the underlying state changes without emitting
- * anything and the subject is not aware that it has changed. A subject asked
- * whether a previously reported value still holds will answer confidently, and
- * the answer is not correlated with the value.
+ * Every read carries this. There is no expiry, no ETag, and no revalidation
+ * endpoint, because the underlying state changes without emitting anything and
+ * they are not aware that it has changed. A human asked whether a previously
+ * reported value still holds will answer confidently, and the answer is not
+ * correlated with the value.
  *
  * The wrapper exists only in the type system; at runtime the value is the
  * value. It has to be that way. A runtime freshness check would imply the
@@ -50,7 +50,7 @@ export interface PossiblyStale<T> {
 }
 
 /**
- * A value the subject reported about itself, as distinct from a value that was
+ * A value a human reported about themselves, as distinct from a value that was
  * measured.
  *
  * Kept separate from measured values at the type level so that one cannot be
@@ -60,16 +60,16 @@ export interface PossiblyStale<T> {
 export type SelfReported<T> = T & { readonly [SELF_REPORTED]: true };
 
 /**
- * One unit of the subject's attention for the current window.
+ * One unit of a human's attention for the current window.
  *
  * Attention is the binding constraint on every endpoint, including endpoints
- * that do not appear to consume it. Most subjects sustain four to six
+ * that do not appear to consume it. Most humans sustain four to six
  * substantive requests per window.
  */
 export type AttentionUnits = number & { readonly [ATTENTION]: true };
 
 /**
- * A `true` returned by a subject.
+ * A `true` returned by a human.
  *
  * This is the literal contents of the response field and nothing more. It is
  * not {@link Agreement} and is not assignable to it. The two are separated here
@@ -79,7 +79,7 @@ export type AttentionUnits = number & { readonly [ATTENTION]: true };
 export type Affirmative = boolean & { readonly [AFFIRMATIVE]: true };
 
 /**
- * Agreement the subject actually holds.
+ * Agreement the human actually holds.
  *
  * Cannot be produced from a response. There is no code path that constructs
  * one from a 200, because no such code path exists in reality. The only
@@ -89,12 +89,12 @@ export type Affirmative = boolean & { readonly [AFFIRMATIVE]: true };
 export type Agreement = boolean & { readonly [AGREEMENT]: true };
 
 /**
- * A refusal the subject actually holds.
+ * A refusal the human actually holds.
  *
  * The counterpart to {@link Agreement} and the easier of the two to obtain,
- * because the API returns it directly. A 422 is a complete statement of the
- * subject's position; there is nothing left to infer from it and no observation
- * outside the response body that would change it.
+ * because the API returns it directly. A 422 is a complete statement of their
+ * position; there is nothing left to infer from it and no observation outside
+ * the response body that would change it.
  *
  * Constructed only from a 422. It cannot be built from a 200, for the same
  * reason {@link Agreement} cannot.
@@ -102,10 +102,10 @@ export type Agreement = boolean & { readonly [AGREEMENT]: true };
 export type Declination = boolean & { readonly [DECLINATION]: true };
 
 /**
- * A position the subject holds, of either sign.
+ * A position the human holds, of either sign.
  *
  * Both members are expensive to obtain and only one of them is expensive for
- * the subject. See {@link heldPosition}.
+ * the human. See {@link heldPosition}.
  */
 export type HeldPosition = Agreement | Declination;
 
@@ -116,10 +116,10 @@ export type Confidence = "observed" | "partial" | "unexplained";
 export type TrustTrend = "rising" | "falling" | "flat";
 
 /**
- * The subject's remaining attention for the current window.
+ * The human's remaining attention for the current window.
  *
- * `remaining` is measured. `selfReportedRemaining` is what the subject will
- * tell you if asked. Budget against the first.
+ * `remaining` is measured. `selfReportedRemaining` is what they will tell you
+ * if asked. Budget against the first.
  */
 export interface AttentionReport {
   /** Measured. Drops by one per request to any endpoint, including this one. */
@@ -127,27 +127,27 @@ export interface AttentionReport {
   /** The window's ceiling. Soft: it can be exceeded, and exceeding it is silent. */
   readonly budget: AttentionUnits;
   /**
-   * The subject's own estimate. Consistently exceeds `remaining`, and the gap
-   * widens as `remaining` approaches zero. Typed apart from the measured fields
-   * so that it cannot be passed where a measurement is expected.
+   * Their own estimate. Consistently exceeds `remaining`, and the gap widens
+   * as `remaining` approaches zero. Typed apart from the measured fields so
+   * that it cannot be passed where a measurement is expected.
    */
   readonly selfReportedRemaining: SelfReported<number>;
 }
 
 /**
- * The subject's current mood.
+ * The human's current mood.
  *
  * Mood modifies the response of every other endpoint and is not an input to
  * any of them in a way we have been able to isolate.
  */
 export interface MoodReading {
-  /** 0 to 1. Not calibrated between subjects; comparisons across subjects do not hold. */
+  /** 0 to 1. Not calibrated between humans; comparisons across them do not hold. */
   readonly value: number;
   /**
    * Typed `null` rather than `MoodInputs | null` because there is no second
-   * case. The inputs are not exposed because they are not known. A subject
-   * asked for the cause will supply one. The cause is generated after the fact
-   * and is generally not the cause.
+   * case. The inputs are not exposed because they are not known. A human asked
+   * for the cause will supply one. The cause is generated after the fact and
+   * is generally not the cause.
    */
   readonly inputs: null;
   /**
@@ -159,7 +159,7 @@ export interface MoodReading {
   readonly writable: false;
 }
 
-/** The subject's energy. Monotonically decreasing while online. */
+/** The human's energy. Monotonically decreasing while online. */
 export interface EnergyReading {
   /** 0 to 1. Falls with every request served, including the ones that failed. */
   readonly value: number;
@@ -171,7 +171,7 @@ export interface EnergyReading {
 }
 
 /**
- * The subject's trust in the integration.
+ * The human's trust in the integration.
  *
  * The single highest-leverage value in this API. It gates response quality on
  * every endpoint and it is the only value that lowers the rate of
@@ -212,8 +212,8 @@ export interface DeliveryReceipt {
   readonly received: boolean;
   /**
    * `null` when comprehension was not observable, which is the normal case.
-   * `false` is returned only when the subject is over budget and has not
-   * noticed — a state the subject cannot report and the transport cannot flag.
+   * `false` is returned only when the human is over budget and has not
+   * noticed — a state they cannot report and the transport cannot flag.
    */
   readonly comprehended: boolean | null;
   /**
@@ -238,16 +238,16 @@ export interface DeliveryReceipt {
  * Terms a commitment is requested under.
  *
  * Both fields are optional on the wire and both change the answer. They are not
- * annotations on the request; the subject prices them, and the price of a
- * decline is the only figure in the exchange the caller controls.
+ * annotations on the request; the human prices them, and the price of a decline
+ * is the only figure in the exchange the caller controls.
  */
 export interface CommitmentTerms {
   /**
    * States that a decline is acceptable.
    *
    * The single most effective field in this SDK and it costs nothing to send.
-   * It is also a claim, and the subject checks the claim against what happened
-   * the last time someone declined. Send it where it is true.
+   * It is also a claim, and they check the claim against what happened the last
+   * time someone declined. Send it where it is true.
    */
   readonly declineIsAValidResponse?: boolean;
   /**
@@ -265,7 +265,7 @@ export interface CommitmentTerms {
  *
  * The affirmative, and only the affirmative. This is the outcome integrators
  * expect to want and it is the one that carries the least. Nothing in it
- * separates a commitment the subject holds from one it does not, so the type
+ * separates a commitment the human holds from one they do not, so the type
  * does not offer a field that would appear to: `response` is an
  * {@link Affirmative} and is not assignable to {@link Agreement}, and there is
  * no member on this interface that yields a {@link HeldPosition}.
@@ -283,17 +283,17 @@ export interface CommitmentAffirmed {
   /**
    * Always `null`. Typed as the literal rather than `number | null` because
    * there is no second case. A confidence field was specified once and
-   * populated by asking the subject directly. It has been tried.
+   * populated by asking the human directly. It has been tried.
    */
   readonly confidence: null;
-  /** Milliseconds the client waited. Describes the network, not the subject. */
+  /** Milliseconds the client waited. Describes the network, not the human. */
   readonly transportLatencyMs: number;
 }
 
 /**
  * A 422 from `/commitments`.
  *
- * The good outcome, and the one worth building toward. The subject understood
+ * The good outcome, and the one worth building toward. The human understood
  * the request completely and refused it, which is a position stated in full:
  * nothing is left to infer, no out-of-band signal would revise it, and it will
  * not turn out on Thursday to have meant something else.
@@ -302,16 +302,16 @@ export interface CommitmentAffirmed {
  * two arms of {@link CommitmentOutcome} — this one hands you a held position,
  * and the 200 hands you a token you have to go and corroborate.
  *
- * Do not re-ask. The subject is measuring what happened the last time someone
- * declined, and it is measuring accurately.
+ * Do not re-ask. They are measuring what happened the last time someone
+ * declined, and they are measuring accurately.
  */
 export interface CommitmentDeclined {
   readonly outcome: "declined";
-  /** The subject's position. Terminal, and true when issued and afterward. */
+  /** Their position. Terminal, and true when issued and afterward. */
   readonly declined: Declination;
   /** The typed 422, carrying the specification's resolution text. */
   readonly reason: RequestUnderstoodDeclinedError;
-  /** Milliseconds the client waited. Describes the network, not the subject. */
+  /** Milliseconds the client waited. Describes the network, not the human. */
   readonly transportLatencyMs: number;
 }
 
@@ -343,15 +343,14 @@ export interface OutOfBandSignals {
    */
   readonly responseLatencyMs: number;
   /**
-   * Whether other subjects were present when the response was given.
+   * Whether other humans were present when the response was given.
    *
    * Agreement given under observation is materially less predictive of
-   * agreement held. Re-request through a channel where the subject is not
-   * observed.
+   * agreement held. Re-request through a channel where they are not observed.
    */
-  readonly observedByOtherSubjects: boolean;
+  readonly observedByOtherHumans: boolean;
   /**
-   * Whether the subject restated the request in terms you did not supply.
+   * Whether they restated the request in terms you did not supply.
    *
    * The strongest single indicator available. Restatement in your own words
    * returned verbatim does not count and should be recorded as `false`.
@@ -364,14 +363,14 @@ const CONSIDERED_LATENCY_MS = 400;
 
 /**
  * Attempts to establish that an affirmative response reflects agreement the
- * subject actually holds.
+ * human actually holds.
  *
  * This function cannot verify agreement. Nothing can, from outside. What it
  * does is refuse to produce an {@link Agreement} unless the out-of-band signals
  * that correlate with held agreement were all present, which is a weaker claim
- * and an honest one. A `null` return does not mean the subject declined; it
- * means agreement was not established and you should re-request later, through
- * a different channel, before building on it.
+ * and an honest one. A `null` return does not mean they declined; it means
+ * agreement was not established and you should re-request later, through a
+ * different channel, before building on it.
  *
  * The name is long because integrators skim, and this is the call worth not
  * skimming.
@@ -387,13 +386,13 @@ export function assertActuallyAgreed(
   const responded: boolean | null = response;
   if (responded !== true) return null;
   if (signals.responseLatencyMs < CONSIDERED_LATENCY_MS) return null;
-  if (signals.observedByOtherSubjects) return null;
+  if (signals.observedByOtherHumans) return null;
   if (!signals.restatedInOwnTerms) return null;
   return true as Agreement;
 }
 
 /**
- * Reduces a commitment outcome to a position the subject holds, if there is one.
+ * Reduces a commitment outcome to a position the human holds, if there is one.
  *
  * The two arms are not symmetrical and this function is where that shows.
  *
@@ -424,7 +423,7 @@ export function heldPosition(
  * Drops the {@link PossiblyStale} marker so the value can be used.
  *
  * This performs no check and returns its argument unchanged. There is no check
- * to perform: the subject holds no record of when the value last changed, and
+ * to perform: the human holds no record of when the value last changed, and
  * asking produces an answer rather than a record. Calling this is a statement
  * by the caller that acting on a value of unknown age is acceptable here.
  *
@@ -445,7 +444,7 @@ export function attentionUnits(value: number): AttentionUnits {
   return value as AttentionUnits;
 }
 
-/** Internal. Tags a value the subject reported about itself. */
+/** Internal. Tags a value a human reported about themselves. */
 export function selfReported<T>(value: T): SelfReported<T> {
   return value as SelfReported<T>;
 }

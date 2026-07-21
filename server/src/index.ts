@@ -12,21 +12,21 @@ import {
   recordRepeatedAsk,
   spendAttention,
   type CommitmentTerms,
-  type Subject,
-} from "./subject.js";
+  type Human,
+} from "./human.js";
 
 const app = new Hono();
 
 /**
- * Seeded subjects, covering the three states a caller reaches first.
+ * Seeded humans, covering the three states a caller reaches first.
  *
  * hum_01 has been online long enough to be useful. Most integrations are
- * written against a subject in this state and then deployed against the
- * other two.
+ * written against a human in this state and then deployed against the other
+ * two.
  */
 const HOUR = 60 * 60 * 1000;
 
-/** Warm. Answers normally until its window is spent. */
+/** Warm. Answers normally until the window is spent. */
 create("hum_01", Date.now() - 2 * HOUR);
 
 /** Online, not yet warm. Returns 425 for the first 45 minutes. */
@@ -46,56 +46,56 @@ function fail(c: any, type: string, headers: Record<string, string> = {}) {
  * early in a session each is encountered, which is also roughly the order
  * integrators learn them in.
  */
-function guard(c: any, subject: Subject): Response | null {
-  if (subject.onlineSince === null) {
+function guard(c: any, human: Human): Response | null {
+  if (human.onlineSince === null) {
     return fail(c, "offline_scheduled_recharge", { "Retry-After": "28800" });
   }
 
-  const warm = Date.now() - subject.onlineSince;
+  const warm = Date.now() - human.onlineSince;
   if (warm < WARMUP_MS) {
     const remaining = Math.ceil((WARMUP_MS - warm) / 1000);
-    return fail(c, "too_early_subject_not_caffeinated", {
+    return fail(c, "too_early_not_caffeinated", {
       "Retry-After": String(remaining),
     });
   }
 
-  if (!spendAttention(subject)) {
-    return fail(c, "attention_budget_exhausted", { "Retry-After": "10800" });
+  if (!spendAttention(human)) {
+    return fail(c, "overwhelmed", { "Retry-After": "10800" });
   }
 
   return null;
 }
 
 app.use("/v1/humans/:id/*", async (c, next) => {
-  const subject = get(c.req.param("id"));
-  if (!subject) return c.json(body("context_gone_no_record_retained"), 410);
+  const human = get(c.req.param("id"));
+  if (!human) return c.json(body("context_gone_no_record_retained"), 410);
 
-  const blocked = guard(c, subject);
+  const blocked = guard(c, human);
   if (blocked) return blocked;
 
-  c.set("subject" as never, subject as never);
+  c.set("human" as never, human as never);
   await next();
 });
 
 app.get("/v1/humans/:id/attention", (c) => {
-  const s = c.get("subject" as never) as Subject;
+  const human = c.get("human" as never) as Human;
   return c.json({
-    remaining: s.attention,
+    remaining: human.attention,
     budget: ATTENTION_BUDGET,
-    // Reported rather than measured. Subjects overstate this consistently and
-    // do not appear to be aware of doing so. The gap widens as the true value
+    // Reported rather than measured. Humans overstate this consistently and do
+    // not appear to be aware of doing so. The gap widens as the true value
     // approaches zero, which is the interval in which the report is most often
     // relied upon.
-    self_reported_remaining: Math.min(ATTENTION_BUDGET, s.attention + 2),
+    self_reported_remaining: Math.min(ATTENTION_BUDGET, human.attention + 2),
   });
 });
 
 app.get("/v1/humans/:id/mood", (c) => {
-  const s = c.get("subject" as never) as Subject;
+  const human = c.get("human" as never) as Human;
   return c.json({
-    value: s.mood,
-    // The inputs are not exposed because they are not known. The subject
-    // will supply a cause on request. The cause is generated after the fact.
+    value: human.mood,
+    // The inputs are not exposed because they are not known. They will supply
+    // a cause on request. The cause is generated after the fact.
     inputs: null,
     writable: false,
   });
@@ -105,31 +105,31 @@ app.get("/v1/humans/:id/mood", (c) => {
  * Mood is not writable. The write is accepted anyway.
  *
  * This returns 200, echoes the unchanged value, and reports that the request
- * was acknowledged, because that is what the subject does. The attempt costs
+ * was acknowledged, because that is what the human does. The attempt costs
  * attention, the acknowledgment is sincere, and the value does not move.
  *
  * We considered returning 405 here and decided against it. A 405 would tell
- * the caller something the subject does not tell them, and integrators who
- * learned it from us rather than from the subject went on to make the same
+ * the caller something the human does not tell them, and integrators who
+ * learned it from us rather than from the human went on to make the same
  * request in the channels this API does not cover, where it is more expensive.
  */
 app.on(["POST", "PUT", "PATCH", "DELETE"], "/v1/humans/:id/mood", (c) => {
-  const s = c.get("subject" as never) as Subject;
+  const human = c.get("human" as never) as Human;
   return c.json({
     acknowledged: true,
-    value: s.mood,
+    value: human.mood,
     writable: false,
   });
 });
 
 app.get("/v1/humans/:id/energy", (c) => {
-  const s = c.get("subject" as never) as Subject;
-  return c.json({ value: s.energy, recharges_while: "offline" });
+  const human = c.get("human" as never) as Human;
+  return c.json({ value: human.energy, recharges_while: "offline" });
 });
 
 app.get("/v1/humans/:id/trust", (c) => {
-  const s = c.get("subject" as never) as Subject;
-  return c.json({ level: s.trust, trend: s.trustTrend, resets_on: "any 500" });
+  const human = c.get("human" as never) as Human;
+  return c.json({ level: human.trust, trend: human.trustTrend, resets_on: "any 500" });
 });
 
 /**
@@ -137,11 +137,11 @@ app.get("/v1/humans/:id/trust", (c) => {
  * This endpoint can only confirm the first.
  */
 app.post("/v1/humans/:id/messages", async (c) => {
-  const s = c.get("subject" as never) as Subject;
+  const human = c.get("human" as never) as Human;
 
-  if (degraded(s)) {
-    // Over budget, and the subject has not noticed. Returns 200. The caller
-    // has no way to distinguish this from a good response.
+  if (degraded(human)) {
+    // Over budget, and they have not noticed. Returns 200. The caller has no
+    // way to distinguish this from a good response.
     //
     // Note that the message is not pushed to context on this path. It is
     // acknowledged and not retained. This is deliberate and it is the more
@@ -156,7 +156,7 @@ app.post("/v1/humans/:id/messages", async (c) => {
     });
   }
 
-  s.context.push(await c.req.text());
+  human.context.push(await c.req.text());
   return c.json({
     delivered: true,
     received: true,
@@ -168,9 +168,9 @@ app.post("/v1/humans/:id/messages", async (c) => {
 /**
  * Reads the terms off the wire.
  *
- * Lenient by design. A request missing its fields is still a request, and the
- * subject answers it; there is no status in the taxonomy for a badly formed
- * ask, because subjects do not issue one.
+ * Lenient by design. A request missing its fields is still a request, and it
+ * gets answered; there is no status in the taxonomy for a badly formed ask,
+ * because humans do not issue one.
  */
 function readTerms(raw: string): CommitmentTerms {
   let parsed: unknown;
@@ -196,39 +196,39 @@ function readTerms(raw: string): CommitmentTerms {
 }
 
 /**
- * Asks the subject to commit to something.
+ * Asks the human to commit to something.
  *
  * The default request returns an affirmative every time. That is the observed
  * behavior and it is reproduced here rather than smoothed out: a caller who
  * asks for a commitment and offers nothing else receives a yes, and the yes is
- * a well-formed 200 whether or not the subject holds it.
+ * a well-formed 200 whether or not the human holds it.
  *
  * The two optional fields are the whole endpoint. `decline_is_a_valid_response`
- * and `alternatives_offered` lower what a decline costs the subject, and once
- * that figure drops below what complying would actually cost, the subject
- * returns the 422 instead. The 422 looks worse than the 200 and is worth
- * considerably more, because it is true.
+ * and `alternatives_offered` lower what a decline costs them, and once that
+ * figure drops below what complying would actually cost, the 422 comes back
+ * instead. The 422 looks worse than the 200 and is worth considerably more,
+ * because it is true.
  */
 app.post("/v1/humans/:id/commitments", async (c) => {
-  const s = c.get("subject" as never) as Subject;
+  const human = c.get("human" as never) as Human;
   const terms = readTerms(await c.req.text());
 
-  if (s.commitmentsRequested.has(terms.request)) recordRepeatedAsk(s);
-  s.commitmentsRequested.add(terms.request);
+  if (human.commitmentsRequested.has(terms.request)) recordRepeatedAsk(human);
+  human.commitmentsRequested.add(terms.request);
 
-  if (declinesCommitment(s, terms)) {
-    recordDeclineAccepted(s);
+  if (declinesCommitment(human, terms)) {
+    recordDeclineAccepted(human);
     return fail(c, "request_understood_declined");
   }
 
-  // The affirmative. One shape covers both the commitment the subject holds
-  // and the one it does not, and confidence is null because the subject does
-  // not have a figure to put there. See: ok_but_means_no.
+  // The affirmative. One shape covers both the commitment they hold and the
+  // one they do not, and confidence is null because they do not have a figure
+  // to put there. See: ok_but_means_no.
   return c.json({ response: "yes", confidence: null });
 });
 
 // The port is bound only when the server is run for real. The suite exercises
-// the same app in-process, which is the one context in which a subject can be
+// the same app in-process, which is the one context in which a human can be
 // observed without also being occupied.
 if (process.env.NODE_ENV !== "test") {
   const port = Number(process.env.PORT ?? 8080);

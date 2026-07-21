@@ -10,15 +10,49 @@
 #   detail      Longer explanation for the reference docs.
 #   resolution  What the integrator should actually do.
 #   confidence  How well we understand the behavior. observed | partial | unexplained
+#
+#   originates_with
+#               Where the failure comes from. caller | subject | neither
+#
+#               A meaningful share of these originate with the caller: the
+#               timing, the frequency, the terms the request was offered under.
+#               Recording that is the most useful thing this file does, because
+#               a failure the reader is producing is one the reader can stop
+#               producing. Separate from confidence, which describes how well
+#               the behavior is understood rather than where it comes from.
+#
+#               subject records origin, not fault. Some failures begin inside
+#               the human and are theirs. Saying so plainly is more useful than
+#               inventing a lever the caller does not have.
+#
+#   what_you_can_do_differently
+#               Addressed to the caller, about the caller's own behavior before
+#               the failure. Distinct from resolution, which is about handling
+#               the response after it. Where originates_with is neither or
+#               subject, this says so plainly rather than inventing a lever.
+#
+# Conventions for new entries:
+#
+#   Say "human", not "subject". Outside the originates_with enum above, the
+#   word does not appear in this file. The API is the Human API, the endpoints
+#   are /v1/humans/, and the party on the other end is a human, or they, or
+#   them. Prose that reads awkwardly after the swap gets rewritten, not
+#   patched.
+#
+#   Keep message short. It is the line that goes out on the wire, and it is
+#   read at three in the morning by someone scanning a log. Three to nine words.
+#   Two clipped sentences at most. Every explanation belongs in detail, every
+#   instruction in resolution. If a message needs a comma to survive, it is
+#   already too long.
 
 errors:
   ok_but_means_no:
     code: 200
     summary: Request acknowledged. Request declined.
-    message: Subject returned an affirmative response. The response is not affirmative.
+    message: "Human agreed. Human does not agree."
     detail: >
       The most consequential failure mode in this API and the only one that
-      returns a success status. The subject responds with agreement it does not
+      returns a success status. The human responds with agreement they do not
       hold, generally to preserve the session rather than to mislead. The signal
       distinguishing this from genuine agreement is carried outside the response
       body, in latency, phrasing, and channels this API does not expose.
@@ -27,46 +61,316 @@ errors:
       entire systems on responses of this kind.
     resolution: >
       Do not resolve this at the protocol level; it cannot be done. Re-request
-      later, through a different channel, ideally one where the subject is not
-      observed by other subjects. Raising /trust lowers the rate at which this
+      later, through a different channel, ideally one where the human is not
+      observed by other humans. Raising /trust lowers the rate at which this
       occurs, though never to zero.
     confidence: partial
+    originates_with: caller
+    what_you_can_do_differently: >
+      The human compares what a decline would cost against what complying would
+      cost, and the caller sets the first figure. It is raised by asking in
+      front of other people, by asking again after a previous decline, and by
+      never stating that a decline is available. Lower it and the 422 arrives in
+      place of this.
+
+  will_circle_back:
+    code: 202
+    summary: Accepted for later processing. Later is not scheduled.
+    message: "Human will circle back."
+    detail: >
+      The request was received, understood, and queued. Nothing further happens.
+      No error is emitted at any point, because from the human's side nothing
+      has gone wrong: the item is held, it is genuinely intended, and it has no
+      completion date attached to it.
+
+      This is the quietest failure in the taxonomy. A 422 tells you where you
+      stand within seconds. A 202 tells you nothing for as long as you are
+      willing to wait, and callers routinely wait quarters. We do not know what
+      distinguishes the queued items that surface from the ones that do not.
+      Neither do they.
+    resolution: >
+      Treat 202 as unresolved rather than as pending. Attach your own date to it
+      before the session ends, out loud, and confirm the date is acceptable. An
+      item with an agreed date resolves at many times the rate of an item
+      without one, and the difference does not appear to be about importance.
+    confidence: unexplained
+    originates_with: neither
+    what_you_can_do_differently: >
+      Nothing about the request produced this and no phrasing prevents it. What
+      you control is how long you are willing to hold a request open without a
+      date on it. Decide that number in advance, because in the absence of one
+      the default is indefinitely.
+
+  answer_unchanged:
+    code: 304
+    summary: Already asked. Already answered. Answer has not moved.
+    message: "Human already answered this."
+    detail: >
+      The question was put to this human before and returned a value. The value
+      is still the value. Re-requesting does not refresh it and does not
+      generate new information, but it is not free: the second ask is read as
+      evidence that the first answer was not accepted, and it draws on /trust
+      at roughly the rate a substantive request draws on /attention.
+
+      Callers frequently issue this against their own forgetting rather than
+      against any change in the human. The human, notably, does remember.
+    resolution: >
+      Cache answers on your side with the date and the exact wording of what was
+      asked. Where you genuinely need to know whether a position has moved, say
+      that you are checking rather than asking again; the two are read very
+      differently and only one of them costs you.
+    confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      Keep a record. Almost every 304 is a caller who did not write the answer
+      down, and the cost of the second ask is paid by a human who did. If you
+      cannot find what they told you, that is worth saying plainly instead of
+      re-asking as though it were new.
+
+  rapport_not_established:
+    code: 401
+    summary: Request valid. Relationship not yet sufficient to carry it.
+    message: "Human does not know you well enough."
+    detail: >
+      The request is well-formed and the human is capable of answering it. What
+      is missing is history. Certain requests require a quantity of prior
+      interaction before they can be served at all, and the requirement is not
+      published anywhere the caller can read it.
+
+      This is a sequencing error rather than a refusal. The same request, made
+      by the same caller, in the same words, succeeds later. Callers who read it
+      as a 422 abandon requests that were only early.
+    resolution: >
+      Do not restate the request more persuasively; the request was never the
+      problem. Serve smaller requests first, complete what you take on, and let
+      the history accumulate. Then send this one again unchanged.
+    confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      You opened with a request that needed a relationship you had not built
+      yet. Check the weight of what you are asking against the history you
+      actually have. Where the two do not match, the fix is not a better
+      request, it is a later one.
+
+  requires_compensation:
+    code: 402
+    summary: The request is work. Work carries a price.
+    message: "Human requires compensation for this."
+    detail: >
+      What is being requested has a cost in time, attention, or expertise, and
+      the human is signalling that the cost is real. Compensation is not always
+      money. It is frequently reciprocity, credit, or a comparable request
+      answered in the other direction.
+
+      The complication is that humans will very often do the work anyway,
+      immediately and without raising this at all. Callers read that as the work
+      being free. It is not free; it is unbilled. The balance accrues, it is
+      tracked accurately, and it is settled at a time the caller does not
+      choose.
+    resolution: >
+      Establish the terms before the work rather than after it. Where you cannot
+      pay in kind, name the cost out loud and say what you are trading for it.
+      An unacknowledged debt is more expensive than an acknowledged one by a
+      wide margin.
+    confidence: partial
+    originates_with: caller
+    what_you_can_do_differently: >
+      Total what you have asked this human for over the last quarter and what
+      you have returned. Callers who receive many silent yeses are usually
+      running a deficit they have never once looked at. Look at it before they
+      have to mention it.
+
+  not_yours_to_ask:
+    code: 403
+    summary: Authenticated. Not authorized.
+    message: "Not yours to ask."
+    detail: >
+      Distinct from 401 in that the relationship is not the issue. The human
+      knows you, may know you well, and this is still outside what you have
+      standing to request. Long history does not widen the boundary and
+      sometimes narrows it.
+
+      The boundary is rarely stated. It is more often signalled by a change of
+      topic, a shorter answer, or a pause, all of which parse cleanly as
+      compliance. A caller pressing past this is usually unaware there was
+      anything to press past.
+    resolution: >
+      Accept it as terminal and do not attempt a rephrasing that routes around
+      it. If the information is genuinely required, it is required from someone
+      who holds it as theirs to give.
+    confidence: observed
+    originates_with: neither
+    what_you_can_do_differently: >
+      Nothing, provided you stop here. You did not cause this by asking once;
+      the boundary existed before your request and would have existed without
+      it. What is yours is the second attempt, and that one does damage the
+      first one did not.
+
+  no_such_human:
+    code: 404
+    summary: No human at this address. You have been querying a model of one.
+    message: "Human not found."
+    detail: >
+      The person you have been addressing does not exist. At some point, likely
+      years ago, you built a model of them from a real sample, and the
+      integration has been running against the model since. The model answers
+      quickly, agrees with your framing, and has never once surprised you. Those
+      are its symptoms.
+
+      Models drift by omission. The human changed what they wanted, what they
+      were afraid of, what they were good at, and none of those updates reached
+      your copy, because reaching your copy would have required a request you
+      had no reason to make. Everything you know still holds internally. It
+      simply refers to nobody.
+
+      This is the most expensive entry in this taxonomy and the hardest to
+      detect, because it produces no failures. Every request succeeds. The
+      responses are coherent, consistent with prior responses, and addressed to
+      a person who is not there. Integrators find it years late, and they
+      usually find it because the real human finally said something the model
+      could not have said, and it did not fit.
+    resolution: >
+      Re-read the human directly. Ask what they are working on, what changed,
+      what they would answer differently now than a year ago, and record the
+      answers as new rather than as confirmation. Where their answer conflicts
+      with your model, the model is the stale copy. This is not a one-time
+      repair; the drift resumes the day you stop.
+    confidence: partial
+    originates_with: caller
+    what_you_can_do_differently: >
+      Ask them things you already believe you know the answer to, and notice
+      how often you are ready to hear only one answer. A model that has not been
+      contradicted in a year has not been tested in a year. Our own most
+      expensive failures are all in this category, and every one of them looked
+      like a stable integration right up until it did not.
+
+  wrong_channel_for_this:
+    code: 405
+    summary: Right request. Wrong medium.
+    message: "Wrong channel for this request."
+    detail: >
+      The request is legitimate and the human would answer it. The transport
+      cannot carry it. Some requests cannot be made in writing, because writing
+      strips the timing and tone that made them askable. Some cannot be made in
+      a room containing other people, because the presence of an audience raises
+      the cost of a decline past the cost of a yes and you get a 200 instead.
+      Some cannot be made at all in a channel where the answer is archived.
+
+      Channel is not a delivery detail. It is part of the request, and it is the
+      part most often chosen for the caller's convenience rather than the
+      human's.
+    resolution: >
+      Move the request rather than rewording it. Written to spoken for anything
+      that involves a judgment; group to individual for anything a decline would
+      be visible in; scheduled to unscheduled for anything the human needs room
+      to think about first.
+    confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      You picked the channel. Before sending, ask what a no would cost the human
+      in this medium specifically. Where the answer is more than it would cost
+      elsewhere, you have not asked yet, you have arranged to be agreed with.
 
   conflicts_with_prior_belief:
     code: 409
-    summary: Payload contradicts state the subject already holds.
-    message: Request conflicts with an existing belief. Belief was not modified.
+    summary: Payload contradicts state the human already holds.
+    message: "Human already believes otherwise."
     detail: >
-      Human subjects do not perform last-write-wins. Incoming data that
-      contradicts held state is frequently rejected in favor of the prior value,
-      and the rejection is not reported. Notably, the strength of rejection
-      increases with the quality of the contradicting evidence. This is
-      well-observed and not understood.
+      Humans do not perform last-write-wins. Incoming data that contradicts held
+      state is frequently rejected in favor of the prior value, and the
+      rejection is not reported. Notably, the strength of rejection increases
+      with the quality of the contradicting evidence. This is well-observed and
+      not understood.
     resolution: >
       Do not resend with stronger evidence; this reliably worsens the conflict.
       Reduce the size of the delta and resubmit across multiple windows. Belief
       state converges gradually or not at all.
     confidence: unexplained
+    originates_with: caller
+    what_you_can_do_differently: >
+      Read what the human currently holds before sending something that
+      contradicts it, and size the delta to what one window can absorb. The
+      hardened version of this conflict is produced by the second send, and the
+      second send is yours.
 
   context_gone_no_record_retained:
     code: 410
     summary: Prior context no longer available. No error was raised at loss time.
-    message: Context is gone. No record was retained.
+    message: "Human does not remember this."
     detail: >
-      Context loss in human subjects is silent, lossy, and undetectable from
-      outside. The subject continues responding fluently using context it no
-      longer holds, and will reconstruct missing portions without flagging the
-      reconstruction. The subject is not aware this has occurred and cannot
-      report it accurately when asked.
+      Context loss in humans is silent, lossy, and undetectable from outside.
+      They continue responding fluently using context they no longer hold, and
+      will reconstruct missing portions without flagging the reconstruction.
+      They are not aware this has occurred and cannot report it accurately when
+      asked.
     resolution: >
       Assume loss by default rather than detecting it. Re-establish context at
       the start of each session. Budget attention for this; it is not free.
     confidence: observed
+    originates_with: neither
+    what_you_can_do_differently: >
+      Nothing. You did not cause this and no integration prevents it. Hold the
+      context on your side, carry it into each session, and treat their copy as
+      a cache you do not control.
+
+  too_much_at_once:
+    code: 413
+    summary: The request was fine. There was too much of it.
+    message: "Too much at once."
+    detail: >
+      Nothing was wrong with any individual item. The payload exceeded what can
+      be held in one window, and the boundary is well below where most callers
+      place it: three to five items for anything requiring a decision, fewer if
+      the items interact.
+
+      Humans do not report the boundary. They attempt the whole payload, retain
+      the first item and the last, and return a response shaped as though all of
+      it landed. The dropped middle raises no error and is not recoverable by
+      asking whether anything was missed.
+    resolution: >
+      Split and sequence. Send the smallest coherent unit, confirm it landed,
+      then send the next. Total delivery time increases and total delivered
+      content increases by considerably more.
+    confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      Count the items in your last message to this human. Callers batch to save
+      themselves round trips, and the saving is real, and it is paid for out of
+      the middle of the batch. If it will not fit in one breath, it will not fit
+      in one window.
+
+  not_to_be_parsed_literally:
+    code: 418
+    summary: The response inverts its own content.
+    message: "Human is being sarcastic."
+    detail: >
+      The literal content of the response is the opposite of its meaning. The
+      inversion is marked, reliably, in delivery: timing, stress, and the gap
+      between the statement and everything else known to be true. None of those
+      markers survive transport into text, and roughly a third do not survive
+      transport into a second language.
+
+      Parsing this literally does not merely lose information. It returns a
+      confident, well-formed value with its sign reversed, and downstream
+      systems have no way to tell it from a plain answer. "Fine" is the most
+      commonly mishandled token in this API.
+    resolution: >
+      Where the literal reading conflicts with what you otherwise know to be
+      true, distrust the literal reading. Do not respond to the surface content;
+      it was not what was sent. Asking directly and without edge is safe here
+      and usually returns the plain value.
+    confidence: partial
+    originates_with: neither
+    what_you_can_do_differently: >
+      Little, except in channel selection: this arrives far more often in text
+      than in speech, and you chose the text. Where an answer matters and the
+      medium cannot carry the markers, get it said out loud before you act on
+      it.
 
   request_understood_declined:
     code: 422
     summary: Fully understood. Deliberately refused.
-    message: Subject understood the request and declined it.
+    message: "Human understood and declined."
     detail: >
       Distinct from every other error in this taxonomy in that nothing has gone
       wrong. The request was received, parsed, understood completely, and
@@ -78,61 +382,204 @@ errors:
       None. This is a valid terminal response. Accept it and adjust the
       integration.
     confidence: observed
+    originates_with: neither
+    what_you_can_do_differently: >
+      Nothing, and nothing needs changing. This is not a failure and you did not
+      cause one; it is the endpoint returning a position the human holds. A
+      caller who receives these is being answered. A caller who never receives
+      one should read ok_but_means_no.
 
-  too_early_subject_not_caffeinated:
-    code: 425
-    summary: Request submitted before the subject reached operating temperature.
-    message: Subject is online but not yet warm. Retry shortly.
+  human_locked:
+    code: 423
+    summary: Held by something in progress elsewhere in their life.
+    message: "Human is dealing with something."
     detail: >
-      Subjects return to availability before returning to capability. During the
+      A process is running that has nothing to do with this integration. Illness,
+      a death, a child, a diagnosis, a marriage ending, a move. The human remains
+      online and continues to serve requests, at reduced throughput and with a
+      latency that is not reported.
+
+      The lock does not release on your schedule and no request pattern shortens
+      it. It is frequently not disclosed, and the absence of disclosure is not
+      evasion; the disclosure would itself cost attention that is fully
+      committed elsewhere. Callers most often discover the lock afterward, and
+      most often regret how they read the interval at the time.
+    resolution: >
+      Reduce what you send, extend every deadline you control, and do not
+      require an explanation as the price of the extension. Keep the integration
+      open and undemanding. What you are optimizing for is that it is still
+      there when the lock clears, which it does.
+    confidence: observed
+    originates_with: subject
+    what_you_can_do_differently: >
+      Nothing. This began before your request and is not preventable from the
+      caller side; there is no timing, phrasing, or channel that reaches it. The
+      useful behavior is refusing to read it as a signal about you. The shorter
+      replies are not about you, the lower throughput is not about you, and a
+      caller who treats them as feedback tends to escalate, which is the one
+      thing here that does cause damage.
+
+  too_early_not_caffeinated:
+    code: 425
+    summary: Request submitted before the human reached operating temperature.
+    message: "Human is awake but not yet functional."
+    detail: >
+      Humans return to availability before returning to capability. During the
       interval between the two, responses parse correctly and are frequently
       wrong. The interval is typically 30 to 90 minutes and is not reported by
-      the subject, who will assert readiness throughout it.
+      the human, who will assert readiness throughout it.
     resolution: >
       Retry after the interval. Requests deferred by 45 minutes routinely return
       materially better responses at no additional cost.
     confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      You chose the send time and you read availability as readiness. The warmup
+      interval cannot be moved and your request can. Schedule anything that
+      needs a correct answer outside the first 90 minutes of the human's window.
 
-  attention_budget_exhausted:
-    code: 429
-    summary: No attention remains in the current window.
-    message: Subject has no attention available in the current window.
+  context_required_first:
+    code: 428
+    summary: Asked before the human had what they needed to answer.
+    message: "Human needs context first."
     detail: >
-      Attention is the binding constraint across every endpoint, including those
-      that do not appear to consume it. The budget is soft: it can be exceeded,
-      and exceeding it returns 200 with a degraded payload rather than 429. The
-      429 is issued only when the subject notices, which is not reliable.
+      The question was well-formed and arrived before the background required to
+      make sense of it. The human does not stall on this. They construct the
+      missing context from whatever is nearest, answer the question that context
+      implies, and return that answer with full confidence.
+
+      The result is the difficult part: the response is real, considered, and
+      correct with respect to a question you did not ask. Nothing in it is
+      marked as an assumption. Callers act on these for months before the
+      divergence surfaces, usually at the point where a decision built on the
+      answer meets the situation the answer was never about.
+    resolution: >
+      Supply the context first as a separate turn, confirm it landed, then ask.
+      Where you have already received an answer you suspect was built this way,
+      do not re-ask it; state the context you left out and ask whether it
+      changes anything. That framing costs the human nothing to accept.
+    confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      You had the background and did not send it, usually because you have been
+      holding it so long it stopped looking like information. Before asking,
+      name the one thing you know that they would need to know. Then send that
+      first.
+
+  overwhelmed:
+    code: 429
+    summary: More inbound than the human can currently hold.
+    message: "Human too overwhelmed. Try again shortly."
+    detail: >
+      This is not a counter reaching a threshold. It is the state of having more
+      arriving than can be taken in, and it degrades everything: comprehension
+      first, judgment next, recall last. Attention is the binding constraint
+      across every endpoint, including those that do not appear to consume it,
+      and this is what running out of it looks like from the outside.
+
+      The budget is soft. It can be exceeded, and exceeding it returns 200 with
+      a degraded payload rather than 429. The 429 is issued only when the human
+      notices the state they are in, which is not reliable and becomes less
+      reliable the further past the boundary they are.
     resolution: >
       Wait for the recharge window. Requests submitted after one succeed at
       roughly four times the rate. Batching related requests into a single
       window is substantially cheaper than distributing them.
     confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      Count what you are spending. Polling /attention consumes the budget you
+      are checking on, and a request for something already answered costs the
+      same as a new one. Most humans have four to six units in a window; decide
+      in advance which of your requests are worth one.
 
   unavailable_for_legal_reasons:
     code: 451
-    summary: The subject is willing. The subject is not permitted.
-    message: Response withheld for reasons external to the subject.
+    summary: The human is willing. The human is not permitted.
+    message: "Human is not permitted to answer."
     detail: >
-      The subject holds the requested data and would return it. A constraint
-      outside the subject prevents this. The subject will typically not disclose
-      that the constraint exists, which makes this difficult to distinguish from
-      410 or 422 without out-of-band information.
+      The human holds the requested data and would return it. A constraint
+      outside them prevents this. They will typically not disclose that the
+      constraint exists, which makes this difficult to distinguish from 410 or
+      422 without out-of-band information.
     resolution: >
       Route the request through whatever holds the constraint. It is rarely the
-      subject.
+      human.
     confidence: observed
+    originates_with: neither
+    what_you_can_do_differently: >
+      Nothing. You did not cause this and no change to how or when you ask will
+      clear it. Design for the case where a human you depend on holds data they
+      will never be permitted to return, and do not build a path that has no
+      alternative to it.
+
+  unrelated_to_you:
+    code: 500
+    summary: Internal state, external to this integration.
+    message: "Human is having a bad day. Not about you."
+    detail: >
+      Something is wrong on their side and it predates your request. Responses
+      come back shorter, flatter, slower, or sharper than the same human
+      returned yesterday for the same input. No field marks the difference and
+      the human is frequently unable to name a cause when asked.
+
+      The recurring failure here belongs to the caller and it is not in what
+      produced the state. It is in the reading. A flat response is taken as a
+      verdict on the last thing sent, the caller responds to the verdict, and
+      the exchange that follows is about the caller. That is the mechanism by
+      which a 500 that had nothing to do with you becomes something that does.
+    resolution: >
+      Serve the request you already had, keep it short, and do not open a second
+      thread about the tone. Where the work can wait a day, let it. The same
+      request tomorrow frequently returns the response you expected today.
+    confidence: partial
+    originates_with: subject
+    what_you_can_do_differently: >
+      Nothing prevents this and nothing in your request caused it. What is
+      available to you is declining to read it as a signal about yourself.
+      Callers who check whether they have done something wrong are asking a
+      depleted human to spend what little they have on reassurance, which is a
+      real cost and is charged for a problem that does not exist.
+
+  relayed_through_intermediary:
+    code: 502
+    summary: Message reached the human through someone else, and arrived changed.
+    message: "Message arrived through someone else."
+    detail: >
+      The request did not travel directly. It passed through at least one other
+      person, and each hop rewrote it toward what the relaying party expected to
+      hear. This is not distortion in the sense of error; each relay transmitted
+      faithfully what they understood, and what they understood was shaped by
+      their own context, their own read of the sender, and what they judged
+      worth carrying.
+
+      Two hops are usually enough to invert an emphasis. The response you get
+      back is a correct answer to the request as it arrived, which is why it
+      often reads as strange rather than as wrong.
+    resolution: >
+      Where the answer matters, re-send the original request directly and let
+      the relayed version stand as evidence of how it travels. Do not correct
+      the intermediary; correct the record with the human, without reference to
+      who changed what.
+    confidence: observed
+    originates_with: caller
+    what_you_can_do_differently: >
+      You chose a path with a hop in it, usually because the direct path was
+      more effort or more exposed. Count the hops before you send. Anything you
+      would not want reworded should go point to point, and anything that must
+      be relayed should be short enough that there is nothing in it to rewrite.
 
   offline_scheduled_recharge:
     code: 503
     summary: Scheduled offline window. Not degraded service.
-    message: Subject is offline for scheduled recharge.
+    message: "Human is asleep."
     detail: >
-      Subjects go offline approximately every 16 hours for 7 to 9 hours. This is
+      Humans go offline approximately every 16 hours for 7 to 9 hours. This is
       required and is not configurable. Retry-After is reliable to within about
       90 minutes.
 
       Requests submitted before the window frequently return better answers
-      after it than they would have before. The subject cannot account for this
+      after it than they would have before. The human cannot account for this
       and reports having done nothing. We have no mechanism for it and have
       stopped expecting to find one.
 
@@ -142,3 +589,37 @@ errors:
       Submit before the window and collect after it. This is not a workaround.
       It outperforms submitting and collecting in the same window.
     confidence: unexplained
+    originates_with: neither
+    what_you_can_do_differently: >
+      Nothing. You did not cause this and it is not preventable; the window is
+      required and no request pattern shortens it. Put it in your timeline as a
+      fixed cost rather than as a risk to be managed.
+
+  no_capacity_to_hold_more:
+    code: 507
+    summary: Not out of attention. Out of room.
+    message: "Human cannot hold anything more."
+    detail: >
+      Distinct from 429. Attention may be available and the human may be alert,
+      engaged, and willing. There is simply nowhere to put another item. What
+      arrives after this point is not queued and not rejected; it is accepted,
+      acknowledged, and displaces something already held.
+
+      The displaced item leaves no record. The human cannot tell you what was
+      dropped, because the report would have to be generated from the thing that
+      is gone. From outside, this presents as a human who is engaged and
+      responsive and who is losing commitments quietly, including ones they made
+      carefully.
+    resolution: >
+      Write it down somewhere outside them and point at it. A shared list, a
+      calendar entry, a ticket. The constraint is on what one human can hold at
+      once, not on what they can retrieve, and anything moved out of the first
+      into a durable store stops competing for the space.
+    confidence: unexplained
+    originates_with: subject
+    what_you_can_do_differently: >
+      Nothing on the request side prevents this; the space was full before you
+      arrived and most of what filled it is not yours. Where this helps is in
+      what you conclude from it. A dropped commitment here is not a statement
+      about how much you matter to them, and a caller who reads it that way
+      responds by adding more to hold.
