@@ -119,7 +119,7 @@ describe("the taxonomy the client carries", () => {
     const missing = [...spec.keys()].filter((slug) => ERRORS[slug as ErrorType] === undefined);
 
     expect(missing).toEqual([]);
-    expect(spec.size).toBe(34);
+    expect(spec.size).toBe(35);
   });
 
   it("claims no type the specification does not document", () => {

@@ -1,7 +1,7 @@
 /**
  * Typed errors for the Human API.
  *
- * One class per entry in `spec/errors.yaml`. There are thirty-four, and every
+ * One class per entry in `spec/errors.yaml`. There are thirty-five, and every
  * one of them is catchable: nothing documented arrives here as an unrecognized
  * response, because a documented behavior handled as an unknown is a behavior
  * the integrator has to rediscover.
@@ -45,6 +45,7 @@ export type ErrorType =
   | "context_gone_no_record_retained"
   | "scope_required"
   | "too_much_at_once"
+  | "requires_hands"
   | "not_to_be_parsed_literally"
   | "wrong_human"
   | "request_understood_declined"
@@ -703,6 +704,27 @@ export class TooMuchAtOnceError extends HumanApiError {
   }
 }
 
+export class RequiresHandsError extends HumanApiError {
+  static readonly spec: ErrorSpec = {
+    type: "requires_hands",
+    status: 415,
+    summary: "Everything up to here was text. This part is not.",
+    message: "This one has to be done, not described.",
+    resolution:
+      "Hand over the whole of it. A request that ends outside the conversation needs everything " +
+      "you were holding attached to it: the deadline, the constraints, what you would have " +
+      "checked yourself, and what the result is for. Partial handoff is the common failure and " +
+      "it is expensive on both sides, because the missing piece surfaces after the human has " +
+      "already started.",
+    confidence: "observed",
+    originatesWith: "neither",
+  };
+
+  constructor(context: ErrorContext = {}) {
+    super(RequiresHandsError.spec, context);
+  }
+}
+
 /**
  * 418. The response inverts its own content.
  *
@@ -1276,6 +1298,7 @@ export const ERRORS: Readonly<Record<ErrorType, HumanApiErrorConstructor>> = {
   context_gone_no_record_retained: ContextGoneNoRecordRetainedError,
   scope_required: ScopeRequiredError,
   too_much_at_once: TooMuchAtOnceError,
+  requires_hands: RequiresHandsError,
   not_to_be_parsed_literally: NotToBeParsedLiterallyError,
   wrong_human: WrongHumanError,
   request_understood_declined: RequestUnderstoodDeclinedError,

@@ -394,6 +394,7 @@
         <a href="#error-context-gone-no-record-retained"><span class="nav-code">410</span>context_gone_no_record_retained</a>
         <a href="#error-scope-required"><span class="nav-code">411</span>scope_required</a>
         <a href="#error-too-much-at-once"><span class="nav-code">413</span>too_much_at_once</a>
+        <a href="#error-requires-hands"><span class="nav-code">415</span>requires_hands</a>
         <a href="#error-not-to-be-parsed-literally"><span class="nav-code">418</span>not_to_be_parsed_literally</a>
         <a href="#error-wrong-human"><span class="nav-code">421</span>wrong_human</a>
         <a href="#error-request-understood-declined"><span class="nav-code">422</span>request_understood_declined</a>
@@ -447,7 +448,7 @@
     We cannot tell you why, and we have stopped implying that we are close.</dd>
   </dl>
 
-  <p class="count">Of 42 behaviors documented here, 6 are marked unexplained.</p>
+  <p class="count">Of 43 behaviors documented here, 6 are marked unexplained.</p>
 
   <h2 id="attribution">Attribution</h2>
   <p>Each failure also records where it comes from. This is separate from
@@ -470,7 +471,7 @@
     trying to prevent them.</dd>
   </dl>
 
-  <p class="count">Of the 34 failures documented here, 20 originate with the caller.</p>
+  <p class="count">Of the 35 failures documented here, 20 originate with the caller.</p>
 
   <h2 id="attention">The attention budget</h2>
   <p>Attention is the binding constraint on every endpoint in this API, including
@@ -484,6 +485,12 @@
   integration failure we have recorded. The related read, in which a human
   agrees with something they have not agreed to, is covered at length in
   <a href="ok-but-means-no.html">200 OK, and it means no</a>.</p>
+  <p>The caller has no equivalent budget. Nothing on this side of the exchange
+  is spent by asking, and nothing in the request carries its price to the party
+  who is not paying it. That asymmetry sits upstream of most of the failures
+  documented here: a question that costs nothing to send can cost a great deal
+  to answer, and the cheapness of sending is what makes the second, third and
+  fourth send feel free. They are free. They are simply not free to them.</p>
 
   <h2>Endpoints</h2>
   
@@ -1258,7 +1265,7 @@
   </section>
 
   <h2>Errors</h2>
-  <p>34 documented error types. All of them return the same
+  <p>35 documented error types. All of them return the same
   body shape, and <code>resolution</code> is always populated: integrators who
   read only the message reliably retry when they should not.</p>
   
@@ -1782,6 +1789,38 @@
     <span class="tok-key">"type"</span>: <span class="tok-str">"too_much_at_once"</span>,
     <span class="tok-key">"message"</span>: <span class="tok-str">"Too much at once."</span>,
     <span class="tok-key">"resolution"</span>: <span class="tok-str">"Split and sequence. Send the smallest coherent unit, confirm it landed, then send the next. Total delivery time increases and total delivered content increases by considerably more."</span>
+  }
+}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="error" id="error-requires-hands">
+    <div class="endpoint-head">
+      <h3><span class="status status-4xx">415</span>
+        <code>requires_hands</code></h3>
+      <div class="marks"><span class="badge origin origin-neither" title="Originates with: neither">originates with neither</span><span class="badge badge-observed" title="Confidence: observed">observed</span></div>
+    </div>
+    <p class="summary">Everything up to here was text. This part is not.</p>
+    <div class="cols">
+      <div class="col-prose">
+        <p>The request is understood, the human is willing, and nothing in the exchange has failed. What remains is a step that happens in the world: something lifted, signed, driven to, said out loud in a room, or put in front of a person who is not party to this conversation.</p>
+<p>No endpoint in this API returns that. Every one of them moves text in one direction or the other, and the effect the caller wanted sits one step past the last of them. The human is not the channel to that step. They are where it happens.</p>
+<p>This is the only entry here that records a limit on the caller rather than on the human, which is a fair measure of how much attention the two have received relative to each other.</p>
+        <h4>Resolution</h4>
+        <p>Hand over the whole of it. A request that ends outside the conversation needs everything you were holding attached to it: the deadline, the constraints, what you would have checked yourself, and what the result is for. Partial handoff is the common failure and it is expensive on both sides, because the missing piece surfaces after the human has already started.</p>
+        <h4>What you can do differently</h4>
+        <div class="differently"><p>Nothing about the boundary; it is where the caller ends. What you control is how early you say so. A plan that treats the last step as a formality has assigned the only part that touches anything to someone who has not been told yet that it is theirs.</p></div>
+      </div>
+      <div class="col-code">
+        <div class="sample">
+          <div class="sample-head">Body</div>
+          <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-str">"requires_hands"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-str">"This one has to be done, not described."</span>,
+    <span class="tok-key">"resolution"</span>: <span class="tok-str">"Hand over the whole of it. A request that ends outside the conversation needs everything you were holding attached to it: the deadline, the constraints, what you would have checked yourself, and what the result is for. Partial handoff is the common failure and it is expensive on both sides, because the missing piece surfaces after the human has already started."</span>
   }
 }</code></pre>
         </div>

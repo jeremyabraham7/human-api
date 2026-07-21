@@ -106,7 +106,7 @@ not holding either.
 ## Errors
 
 One class per entry in [`spec/errors.yaml`](../spec/errors.yaml). There are
-thirty-four, each carrying the `summary`, `message`, and `resolution` text from
+thirty-five, each carrying the `summary`, `message`, and `resolution` text from
 the specification verbatim:
 
 ```ts

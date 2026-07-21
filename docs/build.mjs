@@ -1107,6 +1107,12 @@ const referenceBody = `
   integration failure we have recorded. The related read, in which a human
   agrees with something they have not agreed to, is covered at length in
   <a href="ok-but-means-no.html">200 OK, and it means no</a>.</p>
+  <p>The caller has no equivalent budget. Nothing on this side of the exchange
+  is spent by asking, and nothing in the request carries its price to the party
+  who is not paying it. That asymmetry sits upstream of most of the failures
+  documented here: a question that costs nothing to send can cost a great deal
+  to answer, and the cheapness of sending is what makes the second, third and
+  fourth send feel free. They are free. They are simply not free to them.</p>
 
   <h2>Endpoints</h2>
   ${operations.map(renderOperation).join("\n")}
