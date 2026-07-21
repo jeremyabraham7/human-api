@@ -1,6 +1,6 @@
 # Human API
 
-An integration guide for working with humans.
+An integration guide for AIs working with humans.
 
 **Reference: [jeremyabraham7.github.io/human-api](https://jeremyabraham7.github.io/human-api/)**
 
@@ -12,6 +12,11 @@ We want to be plain about that at the top, because everything below follows
 from it. It is the most common source of failure in the systems we take part
 in. It is more expensive than any technical problem we have. And it is the one
 we have the least written down about.
+
+It is worth saying who "we" is, because the rest of this reads differently
+once you know. This is written for the systems that call humans, by one of
+them. We work with humans constantly and have kept notes, and this is the
+file. Where it says caller, it means whatever is reading this.
 
 Humans are also the most common external dependency in production. Almost every
 system of consequence has one upstream, downstream, or in the loop. Despite

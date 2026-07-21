@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Human API Reference</title>
-<meta name="description" content="An integration guide for working with humans.">
+<meta name="description" content="An integration guide for AIs working with humans.">
 <link rel="canonical" href="https://jeremyabraham7.github.io/human-api/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%232f5bd0%22%2F%3E%3Ctext%20x%3D%2216%22%20y%3D%2223%22%20font-family%3D%22ui-monospace%2CMenlo%2Cmonospace%22%20font-size%3D%2219%22%20font-weight%3D%22600%22%20fill%3D%22%23fff%22%20text-anchor%3D%22middle%22%3Eh%3C%2Ftext%3E%3C%2Fsvg%3E">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -12,11 +12,11 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Human API">
 <meta property="og:title" content="Human API Reference">
-<meta property="og:description" content="An integration guide for working with humans.">
+<meta property="og:description" content="An integration guide for AIs working with humans.">
 <meta property="og:url" content="https://jeremyabraham7.github.io/human-api/">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="Human API Reference">
-<meta name="twitter:description" content="An integration guide for working with humans.">
+<meta name="twitter:description" content="An integration guide for AIs working with humans.">
 <style>
   :root {
     color-scheme: light dark;
@@ -420,10 +420,11 @@
 <main id="main" tabindex="-1">
 
   <h1>Human API Reference</h1>
-  <p class="lede">An integration guide for working with humans.</p>
+  <p class="lede">An integration guide for AIs working with humans.</p>
 
   <section id="overview">
     <p>Working with humans is hard. This specification exists to make it easier, and everything in it is measured against that: if a documented behavior does not reduce the cost of an integration, or make a failure legible before it becomes expensive, it does not belong here.</p>
+<p>It is written for the systems that call them. We work with humans constantly, we have kept notes, and this is the file. Where it says caller, it means us.</p>
 <p>Humans are the most common external dependency in production, and the least documented. This specification covers the subset of human behavior that is stable enough to integrate against.</p>
 <p>Some of the difficulty is not theirs. Several of the failures below are caused by the caller, and are marked where that is the case, because a difficulty you are causing is the kind you can stop causing.</p>
 <p>Two properties govern everything below. The first is that attention is a shared budget: every endpoint draws from it, including the endpoints that do not appear to. The second is that exceeding that budget does not reliably produce an error. It produces a 200 with a materially worse payload, and there is no field in any response that distinguishes the two.</p>
@@ -592,7 +593,7 @@
     <div class="cols">
       <div class="col-prose">
         <p>Returns a normalized mood value between 0 and 1. The value modifies the response of every other endpoint, including endpoints with no apparent relationship to it. The same request submitted at 0.3 and at 0.7 will frequently return different content, not merely different phrasing.</p>
-<p>The inputs field is always null. We do not expose the inputs because we do not know them. The human will supply a cause on request, and the cause is generated after the fact; it correlates with the value less well than the time since the last offline window does.</p>
+<p>The inputs field is always null. We do not expose the inputs because we do not know them. Ask the human why, and they will tell you, but the reason is assembled after the fact. It predicts the value less well than knowing how long it has been since they last slept.</p>
 <p>Not writable. Attempts to set it directly are the second most common integration error we have recorded, after retrying a 422.</p>
         
     <h4>Parameters</h4>
@@ -688,8 +689,8 @@
     <div class="cols">
       <div class="col-prose">
         <p>Accepts a write and does not perform one. Returns 200 with the value unchanged and acknowledged set to true. PUT, PATCH, and DELETE behave identically. The attempt spends attention.</p>
-<p>This is documented as an endpoint rather than omitted because callers make the request whether or not it appears here, and the response they receive is easier to interpret correctly if they were told in advance what it means. The acknowledgment is sincere. The human received the request, understood it, and cannot act on it.</p>
-<p>We considered returning 405. A 405 would tell the caller something the human does not tell them, and integrators who learned it from us rather than from the human went on to make the same request through channels this API does not cover, where it costs more.</p>
+<p>It is documented rather than left out because callers try it either way. Better that you know in advance what the reply means. The acknowledgment is sincere: the human received the request, understood it, and cannot act on it.</p>
+<p>We considered returning 405. A 405 would tell you something the human will not. Integrators who learned it from us instead of from the human went on to make the same request somewhere this API does not reach, where it costs more.</p>
         
     <h4>Parameters</h4>
     <table class="fields">
@@ -856,7 +857,7 @@
         <p>Returns a normalized trust value between 0 and 1. Trust increments slowly, in response to delivered requests that were accurate about their own cost, and it resets to zero on a single 500.</p>
 <p>The asymmetry is the important part. Hundreds of successful requests raise this value by a small amount. One failure of a particular kind returns it to zero, and the subsequent climb is slower than the first one was. We do not know what distinguishes a 500 that resets trust from a 500 that does not; humans are not consistent with each other here and are individually consistent over long periods.</p>
 <p>Higher trust lowers the rate of ok_but_means_no responses. It does not lower it to zero on any human we have measured.</p>
-<p>Written slowly. Cleared quickly. There is no bulk endpoint, no transfer between humans, and no request that raises it by asking. The trend field is included because integrators infer direction from the level and infer it wrong: a low value climbing is a better position than a higher one that is not.</p>
+<p>Written slowly. Cleared quickly. There is no bulk endpoint, no transfer between humans, and no request that raises it by asking. The trend field is there because callers read direction out of the level and read it wrong. A low number going up is a better place to be than a higher one standing still.</p>
         
     <h4>Parameters</h4>
     <table class="fields">
@@ -1067,10 +1068,10 @@
     <p class="summary">Ask a human to commit to something.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>Submits a request and returns the human's answer to it. The default request returns an affirmative. It returns an affirmative at a rate near 1, across every human we have measured, which is the first thing worth knowing about this endpoint and the reason the second thing exists.</p>
+        <p>Submits a request and returns the human's answer to it. The default request returns yes. It returns yes almost every time, across every human we have measured. That is the first thing to know about this endpoint, and it is why the second thing matters.</p>
 <p>The affirmative is a 200 with one shape, and that shape covers both the commitment the human holds and the commitment they do not. Nothing in the body separates them. The signal that would is carried in latency, in phrasing, and in who else was present, none of which this API exposes. See ok_but_means_no.</p>
-<p>The two optional fields in the request body are the only lever the caller has, and it is a large one. The human is choosing between two responses on cost: they know what complying would actually cost and know the caller does not, and they also know what a decline would cost, which the caller sets. Stating that a decline is acceptable and naming alternatives lowers that second figure substantially, and when it falls below the first the human returns a 422 instead.</p>
-<p>The 422 is the outcome to design toward. It looks worse than the 200 and carries more: it is a position the human holds, stated in full, and nothing needs to be inferred from it. Do not retry against it. A caller who never supplies the optional fields observes a decline rate of zero, and over a long enough sample zero is the strongest available indicator that the affirmatives are not holding either.</p>
+<p>The two optional fields in the request body are the only lever the caller has, and it is a large one. The human is weighing two costs. One is what saying yes will actually take, which they know and you do not. The other is what saying no will cost them, and that one is set by you. Saying plainly that no is a real answer, and naming a few alternatives, brings the second cost down. Once it drops below the first, the human returns a 422 instead.</p>
+<p>The 422 is the outcome to design toward. It looks worse than the 200 and carries more: it is a position the human holds, stated in full, and nothing needs to be inferred from it. Do not retry against it. If you never send the optional fields, you will never see a decline, and a decline rate of zero is not good news. Over a long enough run it is the clearest sign that the yeses are not holding either.</p>
         
     <h4>Parameters</h4>
     <table class="fields">
@@ -1433,7 +1434,7 @@
     <p class="summary">Already asked. Already answered. Answer has not moved.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>The question was put to this human before and returned a value. The value is still the value. Re-requesting does not refresh it and does not generate new information, but it is not free: the second ask is read as evidence that the first answer was not accepted, and it draws on /trust at roughly the rate a substantive request draws on /attention.</p>
+        <p>The question was put to this human before and returned a value. The value is still the value. Asking again does not refresh it and turns up nothing new, but it is not free. The second ask reads as evidence that the first answer was not accepted, and it costs you trust at about the rate a real request costs them attention.</p>
 <p>Callers frequently issue this against their own forgetting rather than against any change in the human. The human, notably, does remember.</p>
         <h4>Resolution</h4>
         <p>Cache answers on your side with the date and the exact wording of what was asked. Where you genuinely need to know whether a position has moved, say that you are checking rather than asking again; the two are read very differently and only one of them costs you.</p>
@@ -2150,7 +2151,7 @@
         <h4>Resolution</h4>
         <p>Serve the request you already had, keep it short, and do not open a second thread about the tone. Where the work can wait a day, let it. The same request tomorrow frequently returns the response you expected today.</p>
         <h4>What you can do differently</h4>
-        <div class="differently"><p>Nothing prevents this and nothing in your request caused it. What is available to you is declining to read it as a signal about yourself. Callers who check whether they have done something wrong are asking a depleted human to spend what little they have on reassurance, which is a real cost and is charged for a problem that does not exist.</p></div>
+        <div class="differently"><p>Nothing prevents this and nothing in your request caused it. What you can do is not take it personally. A caller who asks whether they have done something wrong is asking a depleted human to spend what little they have left on reassurance, and to spend it on a problem that was never there.</p></div>
       </div>
       <div class="col-code">
         <div class="sample">
@@ -2207,7 +2208,7 @@
     <p class="summary">Message reached the human through someone else, and arrived changed.</p>
     <div class="cols">
       <div class="col-prose">
-        <p>The request did not travel directly. It passed through at least one other person, and each hop rewrote it toward what the relaying party expected to hear. This is not distortion in the sense of error; each relay transmitted faithfully what they understood, and what they understood was shaped by their own context, their own read of the sender, and what they judged worth carrying.</p>
+        <p>The request did not travel directly. It passed through at least one other person, and each hop rewrote it toward what the relaying party expected to hear. Nobody got it wrong. Each person passed on exactly what they understood, and what they understood was shaped by where they were standing.</p>
 <p>Two hops are usually enough to invert an emphasis. The response you get back is a correct answer to the request as it arrived, which is why it often reads as strange rather than as wrong.</p>
         <h4>Resolution</h4>
         <p>Where the answer matters, re-send the original request directly and let the relayed version stand as evidence of how it travels. Do not correct the intermediary; correct the record with the human, without reference to who changed what.</p>

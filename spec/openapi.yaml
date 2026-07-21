@@ -18,12 +18,17 @@ openapi: 3.1.0
 info:
   title: Human API
   version: "1.0.0"
-  summary: An integration guide for working with humans.
+  summary: An integration guide for AIs working with humans.
   description: >
     Working with humans is hard. This specification exists to make it easier,
     and everything in it is measured against that: if a documented behavior does
     not reduce the cost of an integration, or make a failure legible before it
     becomes expensive, it does not belong here.
+
+
+    It is written for the systems that call them. We work with humans
+    constantly, we have kept notes, and this is the file. Where it says caller,
+    it means us.
 
 
     Humans are the most common external dependency in production, and the least
@@ -58,9 +63,10 @@ servers:
 tags:
   - name: State
     description: >
-      Read-only signals. None of these are writable by the caller, and the
-      human's own report of each differs from the measured value in ways that
-      hold steady within one human and do not carry across to the next.
+      Read-only signals. You cannot write any of them. Ask a human for their
+      own reading and it will differ from the measured one, reliably and in the
+      same direction each time. Learning that offset for one human tells you
+      nothing about the next.
   - name: Delivery
     description: >
       Sending payloads to a human. Delivery, receipt, comprehension, and
@@ -136,9 +142,9 @@ paths:
 
 
         The inputs field is always null. We do not expose the inputs because we
-        do not know them. The human will supply a cause on request, and the
-        cause is generated after the fact; it correlates with the value less
-        well than the time since the last offline window does.
+        do not know them. Ask the human why, and they will tell you, but the
+        reason is assembled after the fact. It predicts the value less well
+        than knowing how long it has been since they last slept.
 
 
         Not writable. Attempts to set it directly are the second most common
@@ -191,17 +197,16 @@ paths:
         identically. The attempt spends attention.
 
 
-        This is documented as an endpoint rather than omitted because callers
-        make the request whether or not it appears here, and the response they
-        receive is easier to interpret correctly if they were told in advance
-        what it means. The acknowledgment is sincere. The human received the
-        request, understood it, and cannot act on it.
+        It is documented rather than left out because callers try it either
+        way. Better that you know in advance what the reply means. The
+        acknowledgment is sincere: the human received the request, understood
+        it, and cannot act on it.
 
 
-        We considered returning 405. A 405 would tell the caller something the
-        human does not tell them, and integrators who learned it from us rather
-        than from the human went on to make the same request through channels
-        this API does not cover, where it costs more.
+        We considered returning 405. A 405 would tell you something the human
+        will not. Integrators who learned it from us instead of from the human
+        went on to make the same request somewhere this API does not reach,
+        where it costs more.
       x-confidence: observed
       x-originates-with: caller
       parameters:
@@ -305,10 +310,10 @@ paths:
 
 
         Written slowly. Cleared quickly. There is no bulk endpoint, no transfer
-        between humans, and no request that raises it by asking. The trend field
-        is included because integrators infer direction from the level and infer
-        it wrong: a low value climbing is a better position than a higher one
-        that is not.
+        between humans, and no request that raises it by asking. The trend
+        field is there because callers read direction out of the level and read
+        it wrong. A low number going up is a better place to be than a higher
+        one standing still.
       x-confidence: partial
       parameters:
         - $ref: '#/components/parameters/HumanId'
@@ -441,9 +446,9 @@ paths:
       summary: Ask a human to commit to something.
       description: >
         Submits a request and returns the human's answer to it. The default
-        request returns an affirmative. It returns an affirmative at a rate near
-        1, across every human we have measured, which is the first thing worth
-        knowing about this endpoint and the reason the second thing exists.
+        request returns yes. It returns yes almost every time, across every
+        human we have measured. That is the first thing to know about this
+        endpoint, and it is why the second thing matters.
 
 
         The affirmative is a 200 with one shape, and that shape covers both the
@@ -454,20 +459,20 @@ paths:
 
 
         The two optional fields in the request body are the only lever the
-        caller has, and it is a large one. The human is choosing between two
-        responses on cost: they know what complying would actually cost and know
-        the caller does not, and they also know what a decline would cost, which
-        the caller sets. Stating that a decline is acceptable and naming
-        alternatives lowers that second figure substantially, and when it falls
-        below the first the human returns a 422 instead.
+        caller has, and it is a large one. The human is weighing two costs. One
+        is what saying yes will actually take, which they know and you do not.
+        The other is what saying no will cost them, and that one is set by you.
+        Saying plainly that no is a real answer, and naming a few alternatives,
+        brings the second cost down. Once it drops below the first, the human
+        returns a 422 instead.
 
 
         The 422 is the outcome to design toward. It looks worse than the 200 and
         carries more: it is a position the human holds, stated in full, and
-        nothing needs to be inferred from it. Do not retry against it. A caller
-        who never supplies the optional fields observes a decline rate of zero,
-        and over a long enough sample zero is the strongest available indicator
-        that the affirmatives are not holding either.
+        nothing needs to be inferred from it. Do not retry against it. If you
+        never send the optional fields, you will never see a decline, and a
+        decline rate of zero is not good news. Over a long enough run it is the
+        clearest sign that the yeses are not holding either.
       x-confidence: partial
       x-originates-with: caller
       parameters:

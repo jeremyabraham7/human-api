@@ -2,7 +2,7 @@
   "name": "human-api",
   "version": "1.0.0",
   "private": true,
-  "description": "An integration guide for working with humans.",
+  "description": "An integration guide for AIs working with humans.",
   "license": "MIT",
   "scripts": {
     "dev": "pnpm --filter @human-api/server dev",

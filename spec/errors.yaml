@@ -184,10 +184,10 @@ errors:
     message: "Human already answered this."
     detail: >
       The question was put to this human before and returned a value. The value
-      is still the value. Re-requesting does not refresh it and does not
-      generate new information, but it is not free: the second ask is read as
-      evidence that the first answer was not accepted, and it draws on /trust
-      at roughly the rate a substantive request draws on /attention.
+      is still the value. Asking again does not refresh it and turns up nothing
+      new, but it is not free. The second ask reads as evidence that the first
+      answer was not accepted, and it costs you trust at about the rate a real
+      request costs them attention.
 
       Callers frequently issue this against their own forgetting rather than
       against any change in the human. The human, notably, does remember.
@@ -821,11 +821,10 @@ errors:
     confidence: partial
     originates_with: subject
     what_you_can_do_differently: >
-      Nothing prevents this and nothing in your request caused it. What is
-      available to you is declining to read it as a signal about yourself.
-      Callers who check whether they have done something wrong are asking a
-      depleted human to spend what little they have on reassurance, which is a
-      real cost and is charged for a problem that does not exist.
+      Nothing prevents this and nothing in your request caused it. What you can
+      do is not take it personally. A caller who asks whether they have done
+      something wrong is asking a depleted human to spend what little they have
+      left on reassurance, and to spend it on a problem that was never there.
 
   does_not_know_how:
     code: 501
@@ -866,10 +865,9 @@ errors:
     detail: >
       The request did not travel directly. It passed through at least one other
       person, and each hop rewrote it toward what the relaying party expected to
-      hear. This is not distortion in the sense of error; each relay transmitted
-      faithfully what they understood, and what they understood was shaped by
-      their own context, their own read of the sender, and what they judged
-      worth carrying.
+      hear. Nobody got it wrong. Each person passed on exactly what they
+      understood, and what they understood was shaped by where they were
+      standing.
 
       Two hops are usually enough to invert an emphasis. The response you get
       back is a correct answer to the request as it arrived, which is why it
