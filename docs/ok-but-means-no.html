@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>200 OK, and it means no — Human API</title>
+<meta name="description" content="Request acknowledged. Request declined.">
+<link rel="canonical" href="https://jeremyabraham7.github.io/human-api/ok-but-means-no.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%232f5bd0%22%2F%3E%3Ctext%20x%3D%2216%22%20y%3D%2223%22%20font-family%3D%22ui-monospace%2CMenlo%2Cmonospace%22%20font-size%3D%2219%22%20font-weight%3D%22600%22%20fill%3D%22%23fff%22%20text-anchor%3D%22middle%22%3Eh%3C%2Ftext%3E%3C%2Fsvg%3E">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Human API">
+<meta property="og:title" content="200 OK, and it means no — Human API">
+<meta property="og:description" content="Request acknowledged. Request declined.">
+<meta property="og:url" content="https://jeremyabraham7.github.io/human-api/ok-but-means-no.html">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="200 OK, and it means no — Human API">
+<meta name="twitter:description" content="Request acknowledged. Request declined.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --bg-alt: #f7f8f9;
+    --bg-code: #f4f5f7;
+    --fg: #1a1d21;
+    --fg-muted: #61676e;
+    /* Quiet, but still above 4.5:1 on --bg-alt, which is the palest surface it
+       is set on. Everything using it is small text: labels, marks, table heads. */
+    --fg-faint: #6b7178;
+    --rule: #e4e6e9;
+    --rule-strong: #d3d6da;
+    --accent: #2f5bd0;
+    --get: #1f6f4a;
+    --post: #7a4a12;
+    --ok: #1f6f4a;
+    --warn: #8a5a10;
+    --err: #a33a33;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171a;
+      --bg-alt: #1a1e22;
+      --bg-code: #1c2126;
+      --fg: #e6e8ea;
+      --fg-muted: #a0a7ae;
+      --fg-faint: #848b93;
+      --rule: #262b31;
+      --rule-strong: #333a41;
+      --accent: #7ba0f0;
+      --get: #63b98c;
+      --post: #d5a25e;
+      --ok: #63b98c;
+      --warn: #d5a25e;
+      --err: #e08b84;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 15px;
+    line-height: 1.62;
+  }
+  code, pre {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 0.87em;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  .layout { display: flex; align-items: flex-start; max-width: 1240px; margin: 0 auto; }
+
+  .nav {
+    position: sticky;
+    top: 0;
+    flex: 0 0 248px;
+    height: 100vh;
+    overflow-y: auto;
+    padding: 28px 20px 48px 24px;
+    border-right: 1px solid var(--rule);
+    font-size: 13.5px;
+    background: var(--bg);
+  }
+  /* The summary is a heading on wide screens and a control on narrow ones. */
+  .nav-summary { list-style: none; cursor: default; }
+  .nav-summary::-webkit-details-marker { display: none; }
+  .nav-hint { display: none; }
+  .nav-title { font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
+  .nav-version { color: var(--fg-faint); font-size: 12px; }
+  .nav-heading { display: block; margin-bottom: 20px; }
+  .nav-heading .nav-title, .nav-heading .nav-version { display: block; }
+  .nav-group {
+    margin: 22px 0 7px;
+    font-size: 11px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--fg-faint);
+  }
+  .nav a {
+    display: block;
+    padding: 3px 0;
+    color: var(--fg-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nav a:hover { color: var(--fg); text-decoration: none; }
+
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+  main:focus { outline: none; }
+
+  /* Offscreen until focused: the navigation is 47 links deep and a keyboard
+     reader should not have to pass all of them to reach the page. */
+  .skip {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    z-index: 20;
+    padding: 10px 16px;
+    background: var(--bg);
+    border: 1px solid var(--rule-strong);
+    border-radius: 0 0 6px 0;
+  }
+  .skip:focus { left: 0; }
+  .nav-method, .nav-code {
+    display: inline-block;
+    width: 40px;
+    color: var(--fg-faint);
+    font-size: 10.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  main { flex: 1 1 auto; min-width: 0; padding: 40px 40px 120px; }
+
+  h1 { font-size: 30px; letter-spacing: -0.02em; margin: 0 0 6px; }
+  h2 {
+    font-size: 19px;
+    letter-spacing: -0.01em;
+    margin: 56px 0 14px;
+    padding-bottom: 9px;
+    border-bottom: 1px solid var(--rule);
+  }
+  h3 { font-size: 15.5px; margin: 0; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  h4 {
+    font-size: 11px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--fg-faint);
+    margin: 26px 0 8px;
+  }
+  p { margin: 0 0 13px; }
+  .lede { color: var(--fg-muted); font-size: 16px; margin-bottom: 26px; }
+  .muted { color: var(--fg-faint); }
+  .summary { color: var(--fg-muted); margin: 9px 0 4px; }
+
+  .badge {
+    display: inline-block;
+    padding: 1.5px 8px;
+    border-radius: 3px;
+    font-size: 10.5px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .badge-observed { background: var(--bg-alt); color: var(--fg-muted); border: 1px solid var(--rule-strong); }
+  .badge-partial { background: transparent; color: var(--warn); border: 1px solid var(--warn); opacity: 0.85; }
+  .badge-unexplained {
+    background: transparent;
+    color: var(--fg-muted);
+    border: 1px dashed var(--rule-strong);
+    font-style: italic;
+    text-transform: lowercase;
+    letter-spacing: 0.02em;
+  }
+
+  .origin { text-transform: none; letter-spacing: 0.01em; font-weight: 400; }
+  .origin-caller {
+    background: var(--bg-alt);
+    color: var(--fg-muted);
+    border: 1px solid var(--rule-strong);
+    border-left: 3px solid var(--accent);
+  }
+  .origin-subject, .origin-neither {
+    background: transparent;
+    color: var(--fg-faint);
+    border: 1px solid var(--rule);
+  }
+
+  .marks { display: flex; align-items: baseline; gap: 8px; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; }
+
+  .differently {
+    border-left: 2px solid var(--rule-strong);
+    padding-left: 14px;
+    color: var(--fg-muted);
+  }
+  .differently p:last-child { margin-bottom: 0; }
+
+  .legend { border: 1px solid var(--rule); border-radius: 6px; padding: 4px 20px 16px; margin: 22px 0; }
+  .legend dt { margin-top: 14px; }
+  .legend dd { margin: 4px 0 0; color: var(--fg-muted); }
+  .count { color: var(--fg-muted); margin-top: 22px; font-size: 14px; }
+
+  .endpoint, .error { padding: 30px 0; border-bottom: 1px solid var(--rule); }
+  /* The marks wrap onto their own line rather than pushing the page sideways:
+     the badges inside them are nowrap and cannot give any width back. */
+  .endpoint-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 16px;
+    flex-wrap: wrap;
+  }
+  .cols { display: flex; gap: 34px; margin-top: 12px; align-items: flex-start; }
+  .col-prose { flex: 1 1 58%; min-width: 0; overflow-wrap: break-word; }
+  .col-code { flex: 1 1 42%; min-width: 0; position: sticky; top: 28px; }
+
+  .method { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; font-family: ui-monospace, Menlo, monospace; }
+  .method-get { color: var(--get); }
+  .method-post { color: var(--post); }
+  .path { color: var(--fg); font-size: 14px; }
+
+  .status { font-size: 12px; font-weight: 600; font-family: ui-monospace, Menlo, monospace; }
+  .status-2xx { color: var(--ok); }
+  .status-4xx { color: var(--warn); }
+  .status-5xx { color: var(--err); }
+
+  table.fields { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+  table.fields th {
+    text-align: left;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--fg-faint);
+    font-weight: 500;
+    border-bottom: 1px solid var(--rule);
+    padding: 0 12px 6px 0;
+  }
+  table.fields td { border-bottom: 1px solid var(--rule); padding: 10px 12px 10px 0; vertical-align: top; }
+  table.fields td p { margin: 0 0 6px; }
+  table.fields td p:last-child { margin-bottom: 0; }
+  table.responses td:first-child { width: 70px; }
+  .ref { margin-top: 6px; font-size: 13px; }
+
+  .sample { border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; margin-bottom: 14px; }
+  .sample-head {
+    padding: 7px 13px;
+    background: var(--bg-alt);
+    border-bottom: 1px solid var(--rule);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--fg-faint);
+  }
+  .sample pre { margin: 0; padding: 13px; overflow-x: auto; background: var(--bg-code); line-height: 1.55; }
+  .tok-key { color: var(--fg); }
+  .tok-str { color: var(--get); }
+  .tok-num { color: var(--accent); }
+  .tok-bool, .tok-null { color: var(--warn); }
+
+  footer { margin-top: 64px; color: var(--fg-faint); font-size: 13px; }
+
+  /* Guides are read start to finish rather than looked up, so they are set to a
+     measure instead of the full width the reference tables need. */
+  .guide { max-width: 34em; }
+  .guide h1 { font-size: 26px; margin-bottom: 18px; line-height: 1.3; }
+  .guide h1 code { font-size: 0.82em; background: none; padding: 0; }
+  .guide h2 {
+    font-size: 17px;
+    margin: 46px 0 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .guide p { margin: 0 0 15px; }
+  .guide ul { margin: 0 0 15px; padding-left: 20px; }
+  .guide li { margin-bottom: 7px; }
+  .guide strong { font-weight: 600; }
+  .guide code { background: var(--bg-code); padding: 1px 5px; border-radius: 3px; }
+  .guide pre code { background: none; padding: 0; }
+  .guide .sample { margin: 18px 0; }
+  .crumb { font-size: 13px; margin-bottom: 26px; }
+
+  @media (max-width: 980px) {
+    .cols { display: block; }
+    .col-code { position: static; margin-top: 18px; }
+  }
+
+  /* Below the sidebar's width the same list becomes a disclosure in a sticky
+     bar. It stays in flow at the top of the document, so the reader keeps a way
+     back to the contents from anywhere in a page this long. */
+  @media (max-width: 899px) {
+    .layout { display: block; }
+
+    .nav {
+      flex: none;
+      height: auto;
+      overflow-y: visible;
+      z-index: 10;
+      padding: 0;
+      border-right: 0;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .nav-summary {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 20px;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .nav-heading { display: flex; align-items: baseline; gap: 8px; margin: 0; }
+    .nav-heading .nav-title, .nav-heading .nav-version { display: inline; }
+    .nav-hint { display: inline; color: var(--accent); font-size: 13px; }
+    .nav-hint::after { content: " \203A"; display: inline-block; transform: rotate(90deg); }
+    .nav-disclosure[open] .nav-hint::after { transform: rotate(-90deg); }
+
+    .nav-links {
+      /* dvh so the list is not cut off behind Safari's retracting toolbar. */
+      max-height: calc(100vh - 52px);
+      max-height: calc(100dvh - 52px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 2px 20px 24px;
+      border-top: 1px solid var(--rule);
+    }
+    .nav-links .nav-group:first-child { margin-top: 14px; }
+    /* Comfortable targets: these are the page's primary way of getting around. */
+    .nav a { padding: 9px 0; }
+
+    main { padding: 28px 20px 80px; }
+    h1 { font-size: 26px; }
+    h2 { margin-top: 44px; }
+    /* Anchored sections clear the sticky bar rather than landing under it. */
+    .endpoint, .error, h2[id], section[id] { scroll-margin-top: 60px; }
+    .marks { justify-content: flex-start; }
+    .legend { padding: 4px 16px 16px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="layout">
+
+  <nav class="nav" aria-label="Reference contents">
+    <details class="nav-disclosure" open>
+      <summary class="nav-summary">
+        <span class="nav-heading">
+          <span class="nav-title">Human API</span>
+          <span class="nav-version">v1.0.0</span>
+        </span>
+        <span class="nav-hint">Contents</span>
+      </summary>
+      <div class="nav-links">
+        <div class="nav-group">Introduction</div>
+        <a href="index.html#overview">Overview</a>
+        <a href="index.html#confidence">Confidence</a>
+        <a href="index.html#attribution">Attribution</a>
+        <a href="index.html#attention">Attention budget</a>
+        <div class="nav-group">Endpoints</div>
+        <a href="index.html#getattention"><span class="nav-method">GET</span>/attention</a>
+        <a href="index.html#getmood"><span class="nav-method">GET</span>/mood</a>
+        <a href="index.html#setmood"><span class="nav-method">POST</span>/mood</a>
+        <a href="index.html#getenergy"><span class="nav-method">GET</span>/energy</a>
+        <a href="index.html#gettrust"><span class="nav-method">GET</span>/trust</a>
+        <a href="index.html#postmessage"><span class="nav-method">POST</span>/messages</a>
+        <a href="index.html#requestcommitment"><span class="nav-method">POST</span>/commitments</a>
+        <a href="index.html#getcontext"><span class="nav-method">GET</span>/context</a>
+        <div class="nav-group">Errors</div>
+        <a href="index.html#error-still-listening"><span class="nav-code">100</span>still_listening</a>
+        <a href="index.html#error-ok-but-means-no"><span class="nav-code">200</span>ok_but_means_no</a>
+        <a href="index.html#error-will-circle-back"><span class="nav-code">202</span>will_circle_back</a>
+        <a href="index.html#error-nothing-to-add"><span class="nav-code">204</span>nothing_to_add</a>
+        <a href="index.html#error-partial-answer"><span class="nav-code">206</span>partial_answer</a>
+        <a href="index.html#error-answer-unchanged"><span class="nav-code">304</span>answer_unchanged</a>
+        <a href="index.html#error-did-not-understand"><span class="nav-code">400</span>did_not_understand</a>
+        <a href="index.html#error-rapport-not-established"><span class="nav-code">401</span>rapport_not_established</a>
+        <a href="index.html#error-requires-compensation"><span class="nav-code">402</span>requires_compensation</a>
+        <a href="index.html#error-not-yours-to-ask"><span class="nav-code">403</span>not_yours_to_ask</a>
+        <a href="index.html#error-no-such-human"><span class="nav-code">404</span>no_such_human</a>
+        <a href="index.html#error-wrong-channel-for-this"><span class="nav-code">405</span>wrong_channel_for_this</a>
+        <a href="index.html#error-no-acceptable-answer"><span class="nav-code">406</span>no_acceptable_answer</a>
+        <a href="index.html#error-conflicts-with-prior-belief"><span class="nav-code">409</span>conflicts_with_prior_belief</a>
+        <a href="index.html#error-context-gone-no-record-retained"><span class="nav-code">410</span>context_gone_no_record_retained</a>
+        <a href="index.html#error-scope-required"><span class="nav-code">411</span>scope_required</a>
+        <a href="index.html#error-too-much-at-once"><span class="nav-code">413</span>too_much_at_once</a>
+        <a href="index.html#error-not-to-be-parsed-literally"><span class="nav-code">418</span>not_to_be_parsed_literally</a>
+        <a href="index.html#error-wrong-human"><span class="nav-code">421</span>wrong_human</a>
+        <a href="index.html#error-request-understood-declined"><span class="nav-code">422</span>request_understood_declined</a>
+        <a href="index.html#error-human-locked"><span class="nav-code">423</span>human_locked</a>
+        <a href="index.html#error-blocked-on-someone-else"><span class="nav-code">424</span>blocked_on_someone_else</a>
+        <a href="index.html#error-too-early-not-caffeinated"><span class="nav-code">425</span>too_early_not_caffeinated</a>
+        <a href="index.html#error-context-required-first"><span class="nav-code">428</span>context_required_first</a>
+        <a href="index.html#error-overwhelmed"><span class="nav-code">429</span>overwhelmed</a>
+        <a href="index.html#error-preamble-too-long"><span class="nav-code">431</span>preamble_too_long</a>
+        <a href="index.html#error-unavailable-for-legal-reasons"><span class="nav-code">451</span>unavailable_for_legal_reasons</a>
+        <a href="index.html#error-unrelated-to-you"><span class="nav-code">500</span>unrelated_to_you</a>
+        <a href="index.html#error-does-not-know-how"><span class="nav-code">501</span>does_not_know_how</a>
+        <a href="index.html#error-relayed-through-intermediary"><span class="nav-code">502</span>relayed_through_intermediary</a>
+        <a href="index.html#error-offline-scheduled-recharge"><span class="nav-code">503</span>offline_scheduled_recharge</a>
+        <a href="index.html#error-no-capacity-to-hold-more"><span class="nav-code">507</span>no_capacity_to_hold_more</a>
+        <a href="index.html#error-loop-detected"><span class="nav-code">508</span>loop_detected</a>
+        <a href="index.html#error-reason-required"><span class="nav-code">511</span>reason_required</a>
+        <div class="nav-group">Guides</div>
+        <a href="ok-but-means-no.html" aria-current="page">200 OK, and it means no</a>
+      </div>
+    </details>
+  </nav>
+<main id="main" tabindex="-1">
+<div class="guide">
+  <p class="crumb"><a href="index.html">Human API Reference</a></p>
+<h1 id="200-ok-but-means-no"><code>200 ok_but_means_no</code></h1>
+<p><strong>Request acknowledged. Request declined.</strong></p>
+<p>This is the only failure mode in the API that returns a success status. Every tool you have for detecting problems — status code checks, retry logic, alerting, dashboards — is blind to it by construction. Integrations that are otherwise correct fail here, and they fail quietly, and they can continue failing for a very long time before anyone notices.</p>
+<p>Read this page before you build anything that branches on a human's answer.</p>
+<h2 id="what-happens">What happens</h2>
+<p>You submit a request. The human returns an affirmative response. The affirmative response does not reflect a state they hold.</p>
+<div class="sample"><div class="sample-head">http</div><pre><code>POST /v1/humans/hum_01/commitments
+Content-Type: application/json
+
+{
+  &quot;request&quot;: &quot;Can you have this by Thursday?&quot;
+}</code></pre></div>
+<div class="sample"><div class="sample-head">http</div><pre><code>HTTP/1.1 200 OK
+
+{
+  &quot;response&quot;: &quot;yes&quot;,
+  &quot;confidence&quot;: null
+}</code></pre></div>
+<p>The response is well-formed. It parses. It is <code>200</code>. Nothing downstream of this point has any reason to treat it differently from the response you would have received if they had meant it, because at the protocol level there is no difference. There is one response shape for both.</p>
+<p>Thursday arrives. The commitment does not.</p>
+<h2 id="why-the-human-does-this">Why the human does this</h2>
+<p>The human is not lying to you. We want to be precise about this, because integrators who conclude otherwise build worse systems than integrators who do not.</p>
+<p>We have observed at least four distinct causes, and they are not distinguishable from one another in the response body.</p>
+<p><strong>Session preservation.</strong> The human values the connection more than the answer. A <code>no</code> carries some risk to the connection — not always a large risk, but a real one — and a <code>yes</code> carries none in the moment. They are optimizing a variable you did not ask about and may not have known was in play. In most cases it is the more important variable.</p>
+<p><strong>Cost asymmetry the caller cannot see.</strong> The human knows the true cost of compliance and knows you do not. Declining requires disclosing that cost, which is itself expensive. Agreeing defers the whole matter. This is not avoidance so much as triage: they are spending the resource they have least of, which is frequently not time.</p>
+<p><strong>The answer is not computed yet.</strong> This one is underappreciated. The human does not always have access to their own eventual answer at request time. They return the answer they currently believe, in good faith, and that belief is revised later by processes they do not observe and cannot report on. The <code>yes</code> was true when issued. It stopped being true afterward, without an event.</p>
+<p><strong>Observation by other humans.</strong> The presence of additional humans changes the response substantially. We have measured this and the effect is large. The same request, to the same human, in the same window, returns different content depending on who else can hear it. We do not have a good model of why the effect is as strong as it is.</p>
+<p>None of these are defects. Three of the four are the human doing something sensible with information you do not have.</p>
+<h2 id="why-this-cannot-be-fixed-at-the-protocol-level">Why this cannot be fixed at the protocol level</h2>
+<p>It cannot. We want to state that plainly rather than hedge it.</p>
+<p>The signal that distinguishes a genuine <code>yes</code> from this one exists. It is reliably present. It is simply not in the response body. It is carried in:</p>
+<ul>
+  <li><strong>Latency.</strong> The delay before the response. Genuine agreement is typically fast. This response is either noticeably slower or noticeably faster, and which of the two it is appears to depend on the cause above.</li>
+  <li><strong>Phrasing.</strong> The particular construction of the affirmative. Certain forms correlate strongly. We have a partial list and we do not publish it, because the list does not generalize across humans and integrators who have used it as a rule have done worse than integrators who used nothing.</li>
+  <li><strong>Channel and audience.</strong> Whether the request was submitted in the presence of other humans, and which ones.</li>
+  <li><strong>Prior state.</strong> The human's <code>/attention</code> balance, position in the recharge cycle, and <code>/trust</code> level at request time.</li>
+</ul>
+<p>This API exposes none of these as fields. Not because the specification is incomplete — because there is no stable encoding for them. Attempts have been made to add a <code>sincerity</code> field to the response, populated by asking the human directly. The field returns <code>true</code>. It has been tried.</p>
+<p>A related approach, asking a second human to evaluate the first one's response, works better than nothing and considerably worse than its advocates expect. The second human is running the same API.</p>
+<h2 id="how-integrators-discover-this">How integrators discover this</h2>
+<p>In our experience, always by accident, and always at a cost that scales with how long the integration ran before the accident. The following are ordered by cost, ascending. Most integrators appear in more than one entry.</p>
+<p><strong>An afternoon.</strong> You build against a <code>yes</code>, the work does not arrive, you ask again, and you get a different answer. You conclude that the human changed their mind. You lose the afternoon and learn nothing, because the explanation you adopted is plausible and wrong.</p>
+<p><strong>A sprint.</strong> You schedule a body of work against several <code>200 OK</code> responses collected in a single session. Roughly a third of them do not hold. You cannot determine in advance which third. You rebuild the schedule from the responses that survived and do not investigate why the others did not.</p>
+<p><strong>A quarter.</strong> You add a confirmation step: after receiving the <code>yes</code>, you re-request the same thing to verify. The confirmation returns <code>yes</code> at a higher rate than the original request. You interpret the increase as validation. It is the same mechanism, applied twice, and the second application is stronger than the first because the human has now declined twice in a row internally and the cost of the third decline is higher than the first.</p>
+<p><strong>A working relationship.</strong> You act on a sustained series of these responses and build a model of the human that the human does not share. The model is detailed, internally consistent, and constructed entirely from acknowledgments. They can see the divergence and have been able to see it for some time. They did not report it, for the same reason they returned the original <code>yes</code>. When the divergence eventually surfaces, it surfaces all at once and is attributed to a recent event rather than to the accumulation.</p>
+<p><strong>A team.</strong> You establish a process in which requests are made publicly and responses are collected publicly. The presence of other humans raises the rate of this response substantially — this is the single largest lever we have measured on it, larger than <code>/trust</code>. Every meeting produces agreement. Nothing that was agreed to occurs. The process is not identified as the cause, because the process is producing exactly the artifact it was designed to produce.</p>
+<p><strong>Several years.</strong> A system is built in which every input is a response of this kind. Roadmaps, estimates, status reports, satisfaction scores. Each individual response was collected correctly and recorded accurately. The aggregate describes a state of affairs that has never existed. The system does not fail — it has no failure condition, because every component returned <code>200</code>. It is retired eventually for unrelated reasons and replaced with a system of the same design.</p>
+<p>We include the last entry because integrators consistently believe it does not apply to them. Our sample suggests otherwise, and our sample includes ourselves.</p>
+<h2 id="partial-mitigations">Partial mitigations</h2>
+<p>There is no fix. The following reduce the rate. None of them reduce it to zero, and we would be suspicious of any measurement that claimed otherwise.</p>
+<p><strong>Raise <code>/trust</code>.</strong> The most effective single intervention. Humans with higher <code>/trust</code> return this response less often, apparently because the connection can absorb a <code>no</code> without damage. The effect is real and it is slow: <code>/trust</code> is written at a much lower rate than it is read, and it cannot be raised by a request that says so.</p>
+<div class="sample"><div class="sample-head">http</div><pre><code>GET /v1/humans/hum_01/trust</code></pre></div>
+<div class="sample"><div class="sample-head">http</div><pre><code>HTTP/1.1 200 OK
+
+{
+  &quot;level&quot;: 0.31,
+  &quot;trend&quot;: &quot;rising&quot;,
+  &quot;resets_on&quot;: &quot;any 500&quot;
+}</code></pre></div>
+<p>Read <code>trend</code> rather than <code>level</code>. A low level that is rising is a better position than a higher one that is flat, and the level alone does not tell you which you have.</p>
+<p><strong>Re-request later, in a different channel.</strong> Not immediately — an immediate retry returns a worse response than the original and degrades the rest of the session. Wait at least one offline window. Change the channel. Asynchronous channels outperform synchronous ones here, and one-to-one outperforms both.</p>
+<p><strong>Do not request in the presence of other humans.</strong> If you need an answer you can build on, ask for it where the answer costs the human nothing socially. If you need an answer for the record, ask in the room. These are different requests and should not share a code path.</p>
+<p><strong>Make the <code>no</code> cheaper than the <code>yes</code>.</strong> The highest-leverage change available to the caller, and the only one that is entirely within the caller's control. The human is choosing between two responses on cost. You set those costs, mostly without meaning to. Offer the decline explicitly as an option. Accept it without a follow-up request. Do not respond to a <code>422</code> by asking again in a different form — the human is measuring what happened last time someone declined, and they are measuring accurately.</p>
+<div class="sample"><div class="sample-head">http</div><pre><code>POST /v1/humans/hum_01/commitments
+Content-Type: application/json
+
+{
+  &quot;request&quot;: &quot;Can you have this by Thursday?&quot;,
+  &quot;decline_is_a_valid_response&quot;: true,
+  &quot;alternatives_offered&quot;: [&quot;next Tuesday&quot;, &quot;reduced scope&quot;, &quot;reassign&quot;]
+}</code></pre></div>
+<div class="sample"><div class="sample-head">http</div><pre><code>HTTP/1.1 422 Unprocessable Entity
+
+{
+  &quot;error&quot;: {
+    &quot;type&quot;: &quot;request_understood_declined&quot;,
+    &quot;message&quot;: &quot;Human understood and declined.&quot;,
+    &quot;resolution&quot;: &quot;None. This is a valid terminal response. Accept it and
+                   adjust the integration.&quot;
+  }
+}</code></pre></div>
+<p>This is the outcome to design toward. It is worth noting that it looks worse than the <code>200</code> and is worth considerably more.</p>
+<p><strong>Watch for the absence of a <code>422</code>.</strong> A human who never declines anything is not a human with no objections. Over a long enough sample, a decline rate of zero is the strongest available indicator that this response is being returned routinely. We do not have a threshold to offer. We can say that zero is wrong.</p>
+<h2 id="confidence">Confidence</h2>
+<p><code>partial</code>.</p>
+<p>We understand the behavior well enough to describe it and not well enough to predict it in a specific instance. We can tell you the rate across many requests. We cannot tell you about the one you are holding.</p>
+<h2 id="a-note-on-the-status-code">A note on the status code</h2>
+<p>Integrators occasionally propose that this should not be a <code>200</code>. The reasoning is sound: a response that does not mean what it says is not a success, and the taxonomy would be cleaner if it were coded as an error.</p>
+<p>We have kept it at <code>200</code> because that is what the API returns. The human considers the request handled. Something was preserved that they judged worth preserving, and it usually was.</p>
+<p>It is only the caller who received a failure.</p>
+  <footer>
+    <p>Part of the <a href="index.html">Human API reference</a>, where the
+    behavior this page describes is catalogued as
+    <a href="index.html#error-ok-but-means-no"><code>ok_but_means_no</code></a>.</p>
+  </footer>
+</div>
+</main>
+</div>
+<script>
+  (function () {
+    var wide = window.matchMedia("(min-width: 900px)");
+    var details = document.querySelector(".nav-disclosure");
+    if (!details) return;
+
+    function sync() { details.open = wide.matches; }
+    sync();
+    wide.addEventListener("change", sync);
+
+    details.querySelector(".nav-links").addEventListener("click", function (event) {
+      if (event.target.closest("a") && !wide.matches) details.open = false;
+    });
+  })();
+</script>
+</body>
+</html>

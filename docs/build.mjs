@@ -245,7 +245,10 @@ const callerCaused = errorList.filter((e) => e.originates_with === "caller").len
  */
 function errorLink(type, label) {
   if (!errors[type]) throw new Error(`No such error type: ${type}`);
-  return `<a href="#error-${esc(slug(type))}"><code>${esc(label ?? type)}</code></a>`;
+  // A link labelled only by a status code reads as a bare number out of
+  // context, so where the label is not the type the type is named for it.
+  const named = label && label !== type ? ` aria-label="${esc(`${label} ${type}`)}"` : "";
+  return `<a href="#error-${esc(slug(type))}"${named}><code>${esc(label ?? type)}</code></a>`;
 }
 
 /** Resolves a local $ref against the loaded document. */
@@ -454,20 +457,143 @@ function renderError(err) {
   </section>`;
 }
 
+/* ------------------------------------------------------------------ *
+ * Markdown
+ *
+ * A reader for the subset the guides use: ATX headings, paragraphs, dash
+ * lists, fenced code with an optional language, and inline bold and code.
+ * Same bargain as the YAML above. Anything the guides do not contain, this
+ * does not attempt, and a guide that reaches for more will render wrong
+ * rather than silently drop it.
+ * ------------------------------------------------------------------ */
+
+/**
+ * Inline spans: code and bold.
+ *
+ * Code is lifted out to placeholders before anything else runs, so its contents
+ * stay literal, and bold is matched afterwards across the gaps they leave. The
+ * guides bold a phrase that contains a code span — **Raise `/trust`.** — and
+ * matching bold against the split-up text would leave those markers orphaned.
+ */
+function inline(text) {
+  const codes = [];
+
+  // A sentinel that cannot occur in a guide, so a placeholder can never collide
+  // with the prose the way a printable delimiter would.
+  const MARK = "\u0000";
+  const held = String(text).replace(/`([^`]+)`/g, (_, code) => MARK + (codes.push(code) - 1) + MARK);
+
+  return esc(held)
+    .replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/\u0000(\d+)\u0000/g, (_, n) => `<code>${esc(codes[Number(n)])}</code>`);
+}
+
+function markdown(text) {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const out = [];
+  let paragraph = [];
+  let list = null;
+  let i = 0;
+
+  const flushParagraph = () => {
+    if (paragraph.length) out.push(`<p>${inline(paragraph.join(" "))}</p>`);
+    paragraph = [];
+  };
+  const flushList = () => {
+    if (list) out.push(`<ul>\n${list.map((li) => `  <li>${inline(li)}</li>`).join("\n")}\n</ul>`);
+    list = null;
+  };
+  const flush = () => {
+    flushParagraph();
+    flushList();
+  };
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (line.startsWith("```")) {
+      flush();
+      const lang = line.slice(3).trim();
+      const body = [];
+      i += 1;
+      while (i < lines.length && !lines[i].startsWith("```")) {
+        body.push(lines[i]);
+        i += 1;
+      }
+      i += 1;
+      out.push(
+        `<div class="sample">${lang ? `<div class="sample-head">${esc(lang)}</div>` : ""}` +
+          `<pre><code>${esc(body.join("\n"))}</code></pre></div>`
+      );
+      continue;
+    }
+
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (heading) {
+      flush();
+      const level = heading[1].length;
+      out.push(
+        `<h${level} id="${esc(slug(heading[2].replace(/[`*]/g, "")))}">${inline(
+          heading[2]
+        )}</h${level}>`
+      );
+      i += 1;
+      continue;
+    }
+
+    if (/^[-*]\s+/.test(line)) {
+      flushParagraph();
+      list = list ?? [];
+
+      // An item runs until the next item or a blank line: the guides wrap their
+      // items across several indented lines, and those belong to the item
+      // rather than to a paragraph after it.
+      const item = [line.replace(/^[-*]\s+/, "")];
+      i += 1;
+      while (i < lines.length && /^\s+\S/.test(lines[i]) && !/^\s*[-*]\s+/.test(lines[i])) {
+        item.push(lines[i].trim());
+        i += 1;
+      }
+
+      list.push(item.join(" "));
+      continue;
+    }
+
+    if (line.trim() === "") {
+      flush();
+      i += 1;
+      continue;
+    }
+
+    flushList();
+    paragraph.push(line.trim());
+    i += 1;
+  }
+
+  flush();
+  return out.join("\n");
+}
+
+const GUIDES = [{ file: "ok-but-means-no", title: "200 OK, and it means no" }];
+
 /**
  * The navigation.
  *
- * One list serves both layouts. On wide screens it is a sticky sidebar; on
- * narrow ones the same markup collapses into a disclosure in a sticky top bar,
- * so the contents stay reachable from anywhere on a page this long rather than
- * being hidden outright.
+ * One list serves both layouts and both pages. On wide screens it is a sticky
+ * sidebar; on narrow ones the same markup collapses into a disclosure in a
+ * sticky top bar, so the contents stay reachable from anywhere on a page this
+ * long rather than being hidden outright.
  *
  * <details> is doing the work because it is a native disclosure: keyboard
  * operable and announced as expanded or collapsed without any of that being
- * reimplemented here. It ships open, so if the script below never runs the
- * whole list is still there.
+ * reimplemented here. It ships open, so if the script never runs the whole
+ * list is still there.
+ *
+ * `base` is what the reference's own anchors hang off: empty on the reference
+ * itself, and the reference's filename on a guide, so the same list points
+ * home from either page.
  */
-const nav = `
+const nav = (base = "", current = "") => `
   <nav class="nav" aria-label="Reference contents">
     <details class="nav-disclosure" open>
       <summary class="nav-summary">
@@ -479,15 +605,15 @@ const nav = `
       </summary>
       <div class="nav-links">
         <div class="nav-group">Introduction</div>
-        <a href="#overview">Overview</a>
-        <a href="#confidence">Confidence</a>
-        <a href="#attribution">Attribution</a>
-        <a href="#attention">Attention budget</a>
+        <a href="${base}#overview">Overview</a>
+        <a href="${base}#confidence">Confidence</a>
+        <a href="${base}#attribution">Attribution</a>
+        <a href="${base}#attention">Attention budget</a>
         <div class="nav-group">Endpoints</div>
         ${operations
           .map(
             ({ path, method, op }) =>
-              `<a href="#${esc(slug(op.operationId))}"><span class="nav-method">${esc(
+              `<a href="${base}#${esc(slug(op.operationId))}"><span class="nav-method">${esc(
                 method.toUpperCase()
               )}</span>${esc(path.replace("/v1/humans/{id}", ""))}</a>`
           )
@@ -496,13 +622,18 @@ const nav = `
         ${errorList
           .map(
             (e) =>
-              `<a href="#error-${esc(slug(e.type))}"><span class="nav-code">${esc(
+              `<a href="${base}#error-${esc(slug(e.type))}"><span class="nav-code">${esc(
                 e.code
               )}</span>${esc(e.type)}</a>`
           )
           .join("\n        ")}
         <div class="nav-group">Guides</div>
-        <a href="ok-but-means-no.md">200 OK, and it means no</a>
+        ${GUIDES.map(
+          (g) =>
+            `<a href="${esc(g.file)}.html"${
+              current === g.file ? ' aria-current="page"' : ""
+            }>${esc(g.title)}</a>`
+        ).join("\n        ")}
       </div>
     </details>
   </nav>`;
@@ -537,7 +668,9 @@ const css = `
     --bg-code: #f4f5f7;
     --fg: #1a1d21;
     --fg-muted: #61676e;
-    --fg-faint: #8b9198;
+    /* Quiet, but still above 4.5:1 on --bg-alt, which is the palest surface it
+       is set on. Everything using it is small text: labels, marks, table heads. */
+    --fg-faint: #6b7178;
     --rule: #e4e6e9;
     --rule-strong: #d3d6da;
     --accent: #2f5bd0;
@@ -554,7 +687,7 @@ const css = `
       --bg-code: #1c2126;
       --fg: #e6e8ea;
       --fg-muted: #a0a7ae;
-      --fg-faint: #767d84;
+      --fg-faint: #848b93;
       --rule: #262b31;
       --rule-strong: #333a41;
       --accent: #7ba0f0;
@@ -622,6 +755,21 @@ const css = `
   .nav a:hover { color: var(--fg); text-decoration: none; }
 
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+  main:focus { outline: none; }
+
+  /* Offscreen until focused: the navigation is 47 links deep and a keyboard
+     reader should not have to pass all of them to reach the page. */
+  .skip {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    z-index: 20;
+    padding: 10px 16px;
+    background: var(--bg);
+    border: 1px solid var(--rule-strong);
+    border-radius: 0 0 6px 0;
+  }
+  .skip:focus { left: 0; }
   .nav-method, .nav-code {
     display: inline-block;
     width: 40px;
@@ -760,6 +908,26 @@ const css = `
 
   footer { margin-top: 64px; color: var(--fg-faint); font-size: 13px; }
 
+  /* Guides are read start to finish rather than looked up, so they are set to a
+     measure instead of the full width the reference tables need. */
+  .guide { max-width: 34em; }
+  .guide h1 { font-size: 26px; margin-bottom: 18px; line-height: 1.3; }
+  .guide h1 code { font-size: 0.82em; background: none; padding: 0; }
+  .guide h2 {
+    font-size: 17px;
+    margin: 46px 0 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .guide p { margin: 0 0 15px; }
+  .guide ul { margin: 0 0 15px; padding-left: 20px; }
+  .guide li { margin-bottom: 7px; }
+  .guide strong { font-weight: 600; }
+  .guide code { background: var(--bg-code); padding: 1px 5px; border-radius: 3px; }
+  .guide pre code { background: none; padding: 0; }
+  .guide .sample { margin: 18px 0; }
+  .crumb { font-size: 13px; margin-bottom: 26px; }
+
   @media (max-width: 980px) {
     .cols { display: block; }
     .col-code { position: static; margin-top: 18px; }
@@ -797,7 +965,9 @@ const css = `
     .nav-disclosure[open] .nav-hint::after { transform: rotate(-90deg); }
 
     .nav-links {
+      /* dvh so the list is not cut off behind Safari's retracting toolbar. */
       max-height: calc(100vh - 52px);
+      max-height: calc(100dvh - 52px);
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       padding: 2px 20px 24px;
@@ -820,20 +990,61 @@ const css = `
     * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   }`;
 
-const html = `<!doctype html>
+const SITE = "https://jeremyabraham7.github.io/human-api/";
+
+/**
+ * The shell both pages share: identical head, identical navigation, and one
+ * copy of the stylesheet each. The pages differ only in what goes in <main>.
+ *
+ * The favicon is an inline data URI rather than a file, which keeps the
+ * property the page has everywhere else: it makes no external request.
+ */
+const favicon =
+  "data:image/svg+xml," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
+      '<rect width="32" height="32" rx="7" fill="#2f5bd0"/>' +
+      '<text x="16" y="23" font-family="ui-monospace,Menlo,monospace" font-size="19" ' +
+      'font-weight="600" fill="#fff" text-anchor="middle">h</text></svg>'
+  );
+
+const page = ({ title, description, body, base = "", current = "", canonical }) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Human API Reference</title>
-<meta name="description" content="${esc(spec.info?.summary ?? "")}">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">
+<link rel="canonical" href="${esc(canonical)}">
+<link rel="icon" href="${favicon}">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Human API">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:url" content="${esc(canonical)}">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="${esc(title)}">
+<meta name="twitter:description" content="${esc(description)}">
 <style>${css}
 </style>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <div class="layout">
-${nav}
-<main>
+${nav(base, current)}
+<main id="main" tabindex="-1">
+${body}
+</main>
+</div>
+<script>${navScript}
+</script>
+</body>
+</html>
+`;
+
+const referenceBody = `
   <h1>Human API Reference</h1>
   <p class="lede">${esc(spec.info?.summary ?? "")}</p>
 
@@ -895,7 +1106,7 @@ ${nav}
   distinguishes that payload from a good one. This is the most common cause of
   integration failure we have recorded. The related read, in which a human
   agrees with something they have not agreed to, is covered at length in
-  <a href="ok-but-means-no.md">200 OK, and it means no</a>.</p>
+  <a href="ok-but-means-no.html">200 OK, and it means no</a>.</p>
 
   <h2>Endpoints</h2>
   ${operations.map(renderOperation).join("\n")}
@@ -910,18 +1121,55 @@ ${nav}
     <p>Generated from <code>spec/openapi.yaml</code> and <code>spec/errors.yaml</code>.
     Where this page and those files disagree, those files are correct.</p>
     <p>Human API has been in v1 for approximately 300,000 years. There is no v2.</p>
-  </footer>
-</main>
-</div>
-<script>${navScript}
-</script>
-</body>
-</html>
-`;
+  </footer>`;
 
-writeFileSync(at("docs/index.html"), html);
+writeFileSync(
+  at("docs/index.html"),
+  page({
+    title: "Human API Reference",
+    description: spec.info?.summary ?? "",
+    body: referenceBody,
+    canonical: SITE,
+  })
+);
+
+/**
+ * The guides.
+ *
+ * Each one is authored as Markdown, which is what reads well in the repository,
+ * and rendered to HTML here so the hosted copy is a page rather than a file the
+ * browser offers to download. Both remain in docs/: the .md is the source.
+ */
+for (const guide of GUIDES) {
+  const source = readFileSync(at(`docs/${guide.file}.md`), "utf8");
+
+  // The first paragraph after the title carries the page's summary.
+  const lede = source.split(/\n{2,}/).find((block) => block.startsWith("**"));
+  const description = lede ? lede.replace(/[*\n]/g, " ").trim() : guide.title;
+
+  writeFileSync(
+    at(`docs/${guide.file}.html`),
+    page({
+      title: `${guide.title} — Human API`,
+      description,
+      body: `<div class="guide">
+  <p class="crumb"><a href="index.html">Human API Reference</a></p>
+${markdown(source)}
+  <footer>
+    <p>Part of the <a href="index.html">Human API reference</a>, where the
+    behavior this page describes is catalogued as
+    <a href="index.html#error-${esc(slug("ok_but_means_no"))}"><code>ok_but_means_no</code></a>.</p>
+  </footer>
+</div>`,
+      base: "index.html",
+      current: guide.file,
+      canonical: `${SITE}${guide.file}.html`,
+    })
+  );
+}
 
 console.log(`docs/index.html written.`);
+console.log(`${GUIDES.length} guide${GUIDES.length === 1 ? "" : "s"} written.`);
 console.log(`${operations.length} endpoints, ${errorList.length} errors.`);
 console.log(`${unexplained} of ${documented} documented behaviors are unexplained.`);
 console.log(`${callerCaused} of ${errorList.length} documented failures originate with the caller.`);
