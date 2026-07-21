@@ -2,6 +2,8 @@
 
 An integration guide for working with humans.
 
+**Reference: [jeremyabraham7.github.io/human-api](https://jeremyabraham7.github.io/human-api/)**
+
 ## Why this exists
 
 Working with humans is hard.
@@ -91,8 +93,9 @@ is no available method for detecting this from the outside.
 
 ## Endpoints
 
-Full reference in [`docs/index.html`](docs/index.html), generated from
-[`spec/openapi.yaml`](spec/openapi.yaml).
+Full reference at
+[jeremyabraham7.github.io/human-api](https://jeremyabraham7.github.io/human-api/),
+generated from [`spec/openapi.yaml`](spec/openapi.yaml).
 
 | Endpoint | Notes |
 |---|---|
