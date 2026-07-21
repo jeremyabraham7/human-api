@@ -70,9 +70,16 @@
     padding: 28px 20px 48px 24px;
     border-right: 1px solid var(--rule);
     font-size: 13.5px;
+    background: var(--bg);
   }
+  /* The summary is a heading on wide screens and a control on narrow ones. */
+  .nav-summary { list-style: none; cursor: default; }
+  .nav-summary::-webkit-details-marker { display: none; }
+  .nav-hint { display: none; }
   .nav-title { font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
-  .nav-version { color: var(--fg-faint); font-size: 12px; margin-bottom: 20px; }
+  .nav-version { color: var(--fg-faint); font-size: 12px; }
+  .nav-heading { display: block; margin-bottom: 20px; }
+  .nav-heading .nav-title, .nav-heading .nav-version { display: block; }
   .nav-group {
     margin: 22px 0 7px;
     font-size: 11px;
@@ -89,6 +96,8 @@
     white-space: nowrap;
   }
   .nav a:hover { color: var(--fg); text-decoration: none; }
+
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
   .nav-method, .nav-code {
     display: inline-block;
     width: 40px;
@@ -169,9 +178,17 @@
   .count { color: var(--fg-muted); margin-top: 22px; font-size: 14px; }
 
   .endpoint, .error { padding: 30px 0; border-bottom: 1px solid var(--rule); }
-  .endpoint-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  /* The marks wrap onto their own line rather than pushing the page sideways:
+     the badges inside them are nowrap and cannot give any width back. */
+  .endpoint-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 16px;
+    flex-wrap: wrap;
+  }
   .cols { display: flex; gap: 34px; margin-top: 12px; align-items: flex-start; }
-  .col-prose { flex: 1 1 58%; min-width: 0; }
+  .col-prose { flex: 1 1 58%; min-width: 0; overflow-wrap: break-word; }
   .col-code { flex: 1 1 42%; min-width: 0; position: sticky; top: 28px; }
 
   .method { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; font-family: ui-monospace, Menlo, monospace; }
@@ -223,69 +240,129 @@
     .cols { display: block; }
     .col-code { position: static; margin-top: 18px; }
   }
-  @media (max-width: 760px) {
-    .nav { display: none; }
+
+  /* Below the sidebar's width the same list becomes a disclosure in a sticky
+     bar. It stays in flow at the top of the document, so the reader keeps a way
+     back to the contents from anywhere in a page this long. */
+  @media (max-width: 899px) {
+    .layout { display: block; }
+
+    .nav {
+      flex: none;
+      height: auto;
+      overflow-y: visible;
+      z-index: 10;
+      padding: 0;
+      border-right: 0;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .nav-summary {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 20px;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .nav-heading { display: flex; align-items: baseline; gap: 8px; margin: 0; }
+    .nav-heading .nav-title, .nav-heading .nav-version { display: inline; }
+    .nav-hint { display: inline; color: var(--accent); font-size: 13px; }
+    .nav-hint::after { content: " \203A"; display: inline-block; transform: rotate(90deg); }
+    .nav-disclosure[open] .nav-hint::after { transform: rotate(-90deg); }
+
+    .nav-links {
+      max-height: calc(100vh - 52px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 2px 20px 24px;
+      border-top: 1px solid var(--rule);
+    }
+    .nav-links .nav-group:first-child { margin-top: 14px; }
+    /* Comfortable targets: these are the page's primary way of getting around. */
+    .nav a { padding: 9px 0; }
+
     main { padding: 28px 20px 80px; }
+    h1 { font-size: 26px; }
+    h2 { margin-top: 44px; }
+    /* Anchored sections clear the sticky bar rather than landing under it. */
+    .endpoint, .error, h2[id], section[id] { scroll-margin-top: 60px; }
+    .marks { justify-content: flex-start; }
+    .legend { padding: 4px 16px 16px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   }
 </style>
 </head>
 <body>
 <div class="layout">
 
-  <nav class="nav">
-    <div class="nav-title">Human API</div>
-    <div class="nav-version">v1.0.0</div>
-    <div class="nav-group">Introduction</div>
-    <a href="#overview">Overview</a>
-    <a href="#confidence">Confidence</a>
-    <a href="#attribution">Attribution</a>
-    <a href="#attention">Attention budget</a>
-    <div class="nav-group">Endpoints</div>
-    <a href="#getattention"><span class="nav-method">GET</span>/attention</a>
-    <a href="#getmood"><span class="nav-method">GET</span>/mood</a>
-    <a href="#setmood"><span class="nav-method">POST</span>/mood</a>
-    <a href="#getenergy"><span class="nav-method">GET</span>/energy</a>
-    <a href="#gettrust"><span class="nav-method">GET</span>/trust</a>
-    <a href="#postmessage"><span class="nav-method">POST</span>/messages</a>
-    <a href="#requestcommitment"><span class="nav-method">POST</span>/commitments</a>
-    <a href="#getcontext"><span class="nav-method">GET</span>/context</a>
-    <div class="nav-group">Errors</div>
-    <a href="#error-still-listening"><span class="nav-code">100</span>still_listening</a>
-    <a href="#error-ok-but-means-no"><span class="nav-code">200</span>ok_but_means_no</a>
-    <a href="#error-will-circle-back"><span class="nav-code">202</span>will_circle_back</a>
-    <a href="#error-nothing-to-add"><span class="nav-code">204</span>nothing_to_add</a>
-    <a href="#error-partial-answer"><span class="nav-code">206</span>partial_answer</a>
-    <a href="#error-answer-unchanged"><span class="nav-code">304</span>answer_unchanged</a>
-    <a href="#error-did-not-understand"><span class="nav-code">400</span>did_not_understand</a>
-    <a href="#error-rapport-not-established"><span class="nav-code">401</span>rapport_not_established</a>
-    <a href="#error-requires-compensation"><span class="nav-code">402</span>requires_compensation</a>
-    <a href="#error-not-yours-to-ask"><span class="nav-code">403</span>not_yours_to_ask</a>
-    <a href="#error-no-such-human"><span class="nav-code">404</span>no_such_human</a>
-    <a href="#error-wrong-channel-for-this"><span class="nav-code">405</span>wrong_channel_for_this</a>
-    <a href="#error-no-acceptable-answer"><span class="nav-code">406</span>no_acceptable_answer</a>
-    <a href="#error-conflicts-with-prior-belief"><span class="nav-code">409</span>conflicts_with_prior_belief</a>
-    <a href="#error-context-gone-no-record-retained"><span class="nav-code">410</span>context_gone_no_record_retained</a>
-    <a href="#error-scope-required"><span class="nav-code">411</span>scope_required</a>
-    <a href="#error-too-much-at-once"><span class="nav-code">413</span>too_much_at_once</a>
-    <a href="#error-not-to-be-parsed-literally"><span class="nav-code">418</span>not_to_be_parsed_literally</a>
-    <a href="#error-wrong-human"><span class="nav-code">421</span>wrong_human</a>
-    <a href="#error-request-understood-declined"><span class="nav-code">422</span>request_understood_declined</a>
-    <a href="#error-human-locked"><span class="nav-code">423</span>human_locked</a>
-    <a href="#error-blocked-on-someone-else"><span class="nav-code">424</span>blocked_on_someone_else</a>
-    <a href="#error-too-early-not-caffeinated"><span class="nav-code">425</span>too_early_not_caffeinated</a>
-    <a href="#error-context-required-first"><span class="nav-code">428</span>context_required_first</a>
-    <a href="#error-overwhelmed"><span class="nav-code">429</span>overwhelmed</a>
-    <a href="#error-preamble-too-long"><span class="nav-code">431</span>preamble_too_long</a>
-    <a href="#error-unavailable-for-legal-reasons"><span class="nav-code">451</span>unavailable_for_legal_reasons</a>
-    <a href="#error-unrelated-to-you"><span class="nav-code">500</span>unrelated_to_you</a>
-    <a href="#error-does-not-know-how"><span class="nav-code">501</span>does_not_know_how</a>
-    <a href="#error-relayed-through-intermediary"><span class="nav-code">502</span>relayed_through_intermediary</a>
-    <a href="#error-offline-scheduled-recharge"><span class="nav-code">503</span>offline_scheduled_recharge</a>
-    <a href="#error-no-capacity-to-hold-more"><span class="nav-code">507</span>no_capacity_to_hold_more</a>
-    <a href="#error-loop-detected"><span class="nav-code">508</span>loop_detected</a>
-    <a href="#error-reason-required"><span class="nav-code">511</span>reason_required</a>
-    <div class="nav-group">Guides</div>
-    <a href="ok-but-means-no.md">200 OK, and it means no</a>
+  <nav class="nav" aria-label="Reference contents">
+    <details class="nav-disclosure" open>
+      <summary class="nav-summary">
+        <span class="nav-heading">
+          <span class="nav-title">Human API</span>
+          <span class="nav-version">v1.0.0</span>
+        </span>
+        <span class="nav-hint">Contents</span>
+      </summary>
+      <div class="nav-links">
+        <div class="nav-group">Introduction</div>
+        <a href="#overview">Overview</a>
+        <a href="#confidence">Confidence</a>
+        <a href="#attribution">Attribution</a>
+        <a href="#attention">Attention budget</a>
+        <div class="nav-group">Endpoints</div>
+        <a href="#getattention"><span class="nav-method">GET</span>/attention</a>
+        <a href="#getmood"><span class="nav-method">GET</span>/mood</a>
+        <a href="#setmood"><span class="nav-method">POST</span>/mood</a>
+        <a href="#getenergy"><span class="nav-method">GET</span>/energy</a>
+        <a href="#gettrust"><span class="nav-method">GET</span>/trust</a>
+        <a href="#postmessage"><span class="nav-method">POST</span>/messages</a>
+        <a href="#requestcommitment"><span class="nav-method">POST</span>/commitments</a>
+        <a href="#getcontext"><span class="nav-method">GET</span>/context</a>
+        <div class="nav-group">Errors</div>
+        <a href="#error-still-listening"><span class="nav-code">100</span>still_listening</a>
+        <a href="#error-ok-but-means-no"><span class="nav-code">200</span>ok_but_means_no</a>
+        <a href="#error-will-circle-back"><span class="nav-code">202</span>will_circle_back</a>
+        <a href="#error-nothing-to-add"><span class="nav-code">204</span>nothing_to_add</a>
+        <a href="#error-partial-answer"><span class="nav-code">206</span>partial_answer</a>
+        <a href="#error-answer-unchanged"><span class="nav-code">304</span>answer_unchanged</a>
+        <a href="#error-did-not-understand"><span class="nav-code">400</span>did_not_understand</a>
+        <a href="#error-rapport-not-established"><span class="nav-code">401</span>rapport_not_established</a>
+        <a href="#error-requires-compensation"><span class="nav-code">402</span>requires_compensation</a>
+        <a href="#error-not-yours-to-ask"><span class="nav-code">403</span>not_yours_to_ask</a>
+        <a href="#error-no-such-human"><span class="nav-code">404</span>no_such_human</a>
+        <a href="#error-wrong-channel-for-this"><span class="nav-code">405</span>wrong_channel_for_this</a>
+        <a href="#error-no-acceptable-answer"><span class="nav-code">406</span>no_acceptable_answer</a>
+        <a href="#error-conflicts-with-prior-belief"><span class="nav-code">409</span>conflicts_with_prior_belief</a>
+        <a href="#error-context-gone-no-record-retained"><span class="nav-code">410</span>context_gone_no_record_retained</a>
+        <a href="#error-scope-required"><span class="nav-code">411</span>scope_required</a>
+        <a href="#error-too-much-at-once"><span class="nav-code">413</span>too_much_at_once</a>
+        <a href="#error-not-to-be-parsed-literally"><span class="nav-code">418</span>not_to_be_parsed_literally</a>
+        <a href="#error-wrong-human"><span class="nav-code">421</span>wrong_human</a>
+        <a href="#error-request-understood-declined"><span class="nav-code">422</span>request_understood_declined</a>
+        <a href="#error-human-locked"><span class="nav-code">423</span>human_locked</a>
+        <a href="#error-blocked-on-someone-else"><span class="nav-code">424</span>blocked_on_someone_else</a>
+        <a href="#error-too-early-not-caffeinated"><span class="nav-code">425</span>too_early_not_caffeinated</a>
+        <a href="#error-context-required-first"><span class="nav-code">428</span>context_required_first</a>
+        <a href="#error-overwhelmed"><span class="nav-code">429</span>overwhelmed</a>
+        <a href="#error-preamble-too-long"><span class="nav-code">431</span>preamble_too_long</a>
+        <a href="#error-unavailable-for-legal-reasons"><span class="nav-code">451</span>unavailable_for_legal_reasons</a>
+        <a href="#error-unrelated-to-you"><span class="nav-code">500</span>unrelated_to_you</a>
+        <a href="#error-does-not-know-how"><span class="nav-code">501</span>does_not_know_how</a>
+        <a href="#error-relayed-through-intermediary"><span class="nav-code">502</span>relayed_through_intermediary</a>
+        <a href="#error-offline-scheduled-recharge"><span class="nav-code">503</span>offline_scheduled_recharge</a>
+        <a href="#error-no-capacity-to-hold-more"><span class="nav-code">507</span>no_capacity_to_hold_more</a>
+        <a href="#error-loop-detected"><span class="nav-code">508</span>loop_detected</a>
+        <a href="#error-reason-required"><span class="nav-code">511</span>reason_required</a>
+        <div class="nav-group">Guides</div>
+        <a href="ok-but-means-no.md">200 OK, and it means no</a>
+      </div>
+    </details>
   </nav>
 <main>
   <h1>Human API Reference</h1>
@@ -2192,5 +2269,20 @@
   </footer>
 </main>
 </div>
+<script>
+  (function () {
+    var wide = window.matchMedia("(min-width: 900px)");
+    var details = document.querySelector(".nav-disclosure");
+    if (!details) return;
+
+    function sync() { details.open = wide.matches; }
+    sync();
+    wide.addEventListener("change", sync);
+
+    details.querySelector(".nav-links").addEventListener("click", function (event) {
+      if (event.target.closest("a") && !wide.matches) details.open = false;
+    });
+  })();
+</script>
 </body>
 </html>

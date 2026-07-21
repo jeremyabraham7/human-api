@@ -454,36 +454,80 @@ function renderError(err) {
   </section>`;
 }
 
+/**
+ * The navigation.
+ *
+ * One list serves both layouts. On wide screens it is a sticky sidebar; on
+ * narrow ones the same markup collapses into a disclosure in a sticky top bar,
+ * so the contents stay reachable from anywhere on a page this long rather than
+ * being hidden outright.
+ *
+ * <details> is doing the work because it is a native disclosure: keyboard
+ * operable and announced as expanded or collapsed without any of that being
+ * reimplemented here. It ships open, so if the script below never runs the
+ * whole list is still there.
+ */
 const nav = `
-  <nav class="nav">
-    <div class="nav-title">Human API</div>
-    <div class="nav-version">v${esc(spec.info?.version ?? "1.0.0")}</div>
-    <div class="nav-group">Introduction</div>
-    <a href="#overview">Overview</a>
-    <a href="#confidence">Confidence</a>
-    <a href="#attribution">Attribution</a>
-    <a href="#attention">Attention budget</a>
-    <div class="nav-group">Endpoints</div>
-    ${operations
-      .map(
-        ({ path, method, op }) =>
-          `<a href="#${esc(slug(op.operationId))}"><span class="nav-method">${esc(
-            method.toUpperCase()
-          )}</span>${esc(path.replace("/v1/humans/{id}", ""))}</a>`
-      )
-      .join("\n    ")}
-    <div class="nav-group">Errors</div>
-    ${errorList
-      .map(
-        (e) =>
-          `<a href="#error-${esc(slug(e.type))}"><span class="nav-code">${esc(
-            e.code
-          )}</span>${esc(e.type)}</a>`
-      )
-      .join("\n    ")}
-    <div class="nav-group">Guides</div>
-    <a href="ok-but-means-no.md">200 OK, and it means no</a>
+  <nav class="nav" aria-label="Reference contents">
+    <details class="nav-disclosure" open>
+      <summary class="nav-summary">
+        <span class="nav-heading">
+          <span class="nav-title">Human API</span>
+          <span class="nav-version">v${esc(spec.info?.version ?? "1.0.0")}</span>
+        </span>
+        <span class="nav-hint">Contents</span>
+      </summary>
+      <div class="nav-links">
+        <div class="nav-group">Introduction</div>
+        <a href="#overview">Overview</a>
+        <a href="#confidence">Confidence</a>
+        <a href="#attribution">Attribution</a>
+        <a href="#attention">Attention budget</a>
+        <div class="nav-group">Endpoints</div>
+        ${operations
+          .map(
+            ({ path, method, op }) =>
+              `<a href="#${esc(slug(op.operationId))}"><span class="nav-method">${esc(
+                method.toUpperCase()
+              )}</span>${esc(path.replace("/v1/humans/{id}", ""))}</a>`
+          )
+          .join("\n        ")}
+        <div class="nav-group">Errors</div>
+        ${errorList
+          .map(
+            (e) =>
+              `<a href="#error-${esc(slug(e.type))}"><span class="nav-code">${esc(
+                e.code
+              )}</span>${esc(e.type)}</a>`
+          )
+          .join("\n        ")}
+        <div class="nav-group">Guides</div>
+        <a href="ok-but-means-no.md">200 OK, and it means no</a>
+      </div>
+    </details>
   </nav>`;
+
+/**
+ * Opens the disclosure on wide screens and closes it on narrow ones, and closes
+ * it again after a link is taken so the reader lands on what they picked.
+ *
+ * The markup ships open because that is the state that survives this not
+ * running at all.
+ */
+const navScript = `
+  (function () {
+    var wide = window.matchMedia("(min-width: 900px)");
+    var details = document.querySelector(".nav-disclosure");
+    if (!details) return;
+
+    function sync() { details.open = wide.matches; }
+    sync();
+    wide.addEventListener("change", sync);
+
+    details.querySelector(".nav-links").addEventListener("click", function (event) {
+      if (event.target.closest("a") && !wide.matches) details.open = false;
+    });
+  })();`;
 
 const css = `
   :root {
@@ -550,9 +594,16 @@ const css = `
     padding: 28px 20px 48px 24px;
     border-right: 1px solid var(--rule);
     font-size: 13.5px;
+    background: var(--bg);
   }
+  /* The summary is a heading on wide screens and a control on narrow ones. */
+  .nav-summary { list-style: none; cursor: default; }
+  .nav-summary::-webkit-details-marker { display: none; }
+  .nav-hint { display: none; }
   .nav-title { font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
-  .nav-version { color: var(--fg-faint); font-size: 12px; margin-bottom: 20px; }
+  .nav-version { color: var(--fg-faint); font-size: 12px; }
+  .nav-heading { display: block; margin-bottom: 20px; }
+  .nav-heading .nav-title, .nav-heading .nav-version { display: block; }
   .nav-group {
     margin: 22px 0 7px;
     font-size: 11px;
@@ -569,6 +620,8 @@ const css = `
     white-space: nowrap;
   }
   .nav a:hover { color: var(--fg); text-decoration: none; }
+
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
   .nav-method, .nav-code {
     display: inline-block;
     width: 40px;
@@ -649,9 +702,17 @@ const css = `
   .count { color: var(--fg-muted); margin-top: 22px; font-size: 14px; }
 
   .endpoint, .error { padding: 30px 0; border-bottom: 1px solid var(--rule); }
-  .endpoint-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  /* The marks wrap onto their own line rather than pushing the page sideways:
+     the badges inside them are nowrap and cannot give any width back. */
+  .endpoint-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 16px;
+    flex-wrap: wrap;
+  }
   .cols { display: flex; gap: 34px; margin-top: 12px; align-items: flex-start; }
-  .col-prose { flex: 1 1 58%; min-width: 0; }
+  .col-prose { flex: 1 1 58%; min-width: 0; overflow-wrap: break-word; }
   .col-code { flex: 1 1 42%; min-width: 0; position: sticky; top: 28px; }
 
   .method { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; font-family: ui-monospace, Menlo, monospace; }
@@ -703,9 +764,60 @@ const css = `
     .cols { display: block; }
     .col-code { position: static; margin-top: 18px; }
   }
-  @media (max-width: 760px) {
-    .nav { display: none; }
+
+  /* Below the sidebar's width the same list becomes a disclosure in a sticky
+     bar. It stays in flow at the top of the document, so the reader keeps a way
+     back to the contents from anywhere in a page this long. */
+  @media (max-width: 899px) {
+    .layout { display: block; }
+
+    .nav {
+      flex: none;
+      height: auto;
+      overflow-y: visible;
+      z-index: 10;
+      padding: 0;
+      border-right: 0;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .nav-summary {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 20px;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .nav-heading { display: flex; align-items: baseline; gap: 8px; margin: 0; }
+    .nav-heading .nav-title, .nav-heading .nav-version { display: inline; }
+    .nav-hint { display: inline; color: var(--accent); font-size: 13px; }
+    .nav-hint::after { content: " \\203A"; display: inline-block; transform: rotate(90deg); }
+    .nav-disclosure[open] .nav-hint::after { transform: rotate(-90deg); }
+
+    .nav-links {
+      max-height: calc(100vh - 52px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 2px 20px 24px;
+      border-top: 1px solid var(--rule);
+    }
+    .nav-links .nav-group:first-child { margin-top: 14px; }
+    /* Comfortable targets: these are the page's primary way of getting around. */
+    .nav a { padding: 9px 0; }
+
     main { padding: 28px 20px 80px; }
+    h1 { font-size: 26px; }
+    h2 { margin-top: 44px; }
+    /* Anchored sections clear the sticky bar rather than landing under it. */
+    .endpoint, .error, h2[id], section[id] { scroll-margin-top: 60px; }
+    .marks { justify-content: flex-start; }
+    .legend { padding: 4px 16px 16px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   }`;
 
 const html = `<!doctype html>
@@ -801,6 +913,8 @@ ${nav}
   </footer>
 </main>
 </div>
+<script>${navScript}
+</script>
 </body>
 </html>
 `;
